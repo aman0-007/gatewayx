@@ -1,0 +1,74 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${HOST_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [gwx]
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:${HOST_REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [gwx]
+
+  mock-upstream:
+    build: ./mock-upstream
+    healthcheck:
+      test: ["CMD", "/mock-upstream", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      gwx:
+        ipv4_address: 172.28.0.10
+
+  gateway:
+    build: ./backend
+    env_file: .env
+    environment:
+      UPSTREAM_ALLOW_CIDRS: 172.28.0.10/32
+    ports:
+      - "127.0.0.1:${HOST_DATA_PLANE_PORT:-8080}:8080"
+      - "127.0.0.1:${HOST_CONTROL_PLANE_PORT:-8081}:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mock-upstream:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/gateway", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [gwx]
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  gwx:
+    name: gwx
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

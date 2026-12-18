@@ -26,6 +26,11 @@ type Config struct {
 	MaxBodyBytes   int64
 	OpenAPIPath    string
 
+	RedisTimeout time.Duration // short timeout for data plane Redis calls (auth cache, rate limiter)
+	DBMaxConns   int32         // bounded PostgreSQL pool
+	LogBuffer    int           // request log channel capacity
+	LogBatchSize int           // rows per request_logs insert
+
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
@@ -66,6 +71,20 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 	if c.IdleTimeout, err = durMs("IDLE_TIMEOUT_MS", "60000"); err != nil {
+		return nil, err
+	}
+	if c.RedisTimeout, err = durMs("REDIS_TIMEOUT_MS", "50"); err != nil {
+		return nil, err
+	}
+	maxConns, err := posInt("DB_MAX_CONNS", "20")
+	if err != nil {
+		return nil, err
+	}
+	c.DBMaxConns = int32(maxConns)
+	if c.LogBuffer, err = posInt("LOG_BUFFER_SIZE", "10000"); err != nil {
+		return nil, err
+	}
+	if c.LogBatchSize, err = posInt("LOG_BATCH_SIZE", "200"); err != nil {
 		return nil, err
 	}
 	secs, err := strconv.Atoi(getenv("SESSION_TTL_SEC", "604800"))
@@ -109,6 +128,14 @@ func Load() (*Config, error) {
 		c.UpstreamAllowCIDR = append(c.UpstreamAllowCIDR, p)
 	}
 	return c, nil
+}
+
+func posInt(name, def string) (int, error) {
+	n, err := strconv.Atoi(getenv(name, def))
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s must be a positive integer", name)
+	}
+	return n, nil
 }
 
 func durMs(name, def string) (time.Duration, error) {

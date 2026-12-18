@@ -23,8 +23,11 @@ import (
 
 	"gatewayx/internal/api"
 	"gatewayx/internal/database/db"
+	"gatewayx/internal/keycache"
+	"gatewayx/internal/logger"
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/proxy"
+	"gatewayx/internal/ratelimit"
 	"gatewayx/internal/routecache"
 	"gatewayx/internal/secrets"
 )
@@ -36,6 +39,13 @@ import (
 type env struct {
 	control, data *httptest.Server
 	upstream      *httptest.Server
+	rdb           *redis.Client
+	pool          *pgxpool.Pool
+	rec           *logger.Recorder
+	box           *secrets.Box
+	routes        *routecache.Cache
+	log           *slog.Logger
+	allow         []string
 	lastHeaders   http.Header
 	lastPath      string
 }
@@ -56,7 +66,7 @@ func setup(t *testing.T, allowUpstream bool) *env {
 	rdb := redis.NewClient(ro)
 	t.Cleanup(func() { rdb.Close() })
 
-	e := &env{}
+	e := &env{rdb: rdb, pool: pool}
 	e.upstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.lastHeaders, e.lastPath = r.Header.Clone(), r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
@@ -67,23 +77,35 @@ func setup(t *testing.T, allowUpstream bool) *env {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	box, _ := secrets.New(key)
-	routes := routecache.New(rdb, db.New(pool), time.Second)
+	q := db.New(pool)
+	routes := routecache.New(rdb, q, time.Second)
+	keys := keycache.New(rdb, q, 50*time.Millisecond)
+	e.rec = logger.New(logger.PGStore{Q: q}, slog.New(slog.NewTextHandler(io.Discard, nil)), logger.Options{StatsEvery: time.Hour})
+	e.rec.Start()
+	t.Cleanup(e.rec.Close)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	var allow []string
 	if allowUpstream {
 		allow = []string{"127.0.0.1/32"}
 	}
 	e.control = httptest.NewServer(api.New(api.Deps{
-		Pool: pool, Redis: rdb, Box: box, Routes: routes, Log: log, DepTimeout: time.Second,
+		Pool: pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: time.Second,
 		SessionTTL: time.Hour, AllowedOrigins: []string{"http://localhost:5173"}, OpenAPI: []byte("openapi: 3.0.3"),
 		AllowCIDRs: allow,
 	}))
 	t.Cleanup(e.control.Close)
-	e.data = httptest.NewServer(middleware.RequestID(proxy.New(proxy.Options{
-		Routes: routes, Box: box, AllowCIDRs: prefixes(allow), MaxBodyBytes: 1024, Log: log,
-	})))
-	t.Cleanup(e.data.Close)
+	e.box, e.routes, e.log, e.allow = box, routes, log, allow
+	e.data = e.newData(keys, ratelimit.New(rdb, 50*time.Millisecond))
 	return e
+}
+
+// newData builds a data plane server with the given key source and limiter.
+func (e *env) newData(keys proxy.KeySource, lim proxy.Limiter) *httptest.Server {
+	srv := httptest.NewServer(middleware.RequestID(e.rec.Middleware(proxy.New(proxy.Options{
+		Routes: e.routes, Keys: keys, Limiter: lim,
+		Box: e.box, AllowCIDRs: prefixes(e.allow), MaxBodyBytes: 1024, Log: e.log,
+	}))))
+	return srv
 }
 
 type client struct {
@@ -307,6 +329,7 @@ func TestProxyEndToEnd(t *testing.T) {
 		t.Fatalf("create: %d %s", st, raw)
 	}
 	id, secret := r["id"].(string), r["upstream_secret"].(string)
+	apiKey := c.mkKey(id, nil)
 
 	get := func(path string, hdr map[string]string) (int, string) {
 		req, _ := http.NewRequest("GET", e.data.URL+path, nil)
@@ -322,7 +345,7 @@ func TestProxyEndToEnd(t *testing.T) {
 		return resp.StatusCode, string(b)
 	}
 
-	st, body := get("/"+slug+"/funds/nav?x=1", map[string]string{"X-Gateway-Secret": "forged", "X-API-Key": "k"})
+	st, body := get("/"+slug+"/funds/nav?x=1", map[string]string{"X-Gateway-Secret": "forged", "X-API-Key": apiKey})
 	if st != 200 || !strings.Contains(body, "hello from upstream") {
 		t.Fatalf("proxy: %d %s", st, body)
 	}
@@ -347,16 +370,19 @@ func TestProxyEndToEnd(t *testing.T) {
 	}
 
 	// longer prefix wins
-	if st, _, _ := c.do("POST", "/api/routes", map[string]any{"path_prefix": "/funds/v2", "target_url": e.upstream.URL + "/v2"}, "same"); st != 201 {
+	st, r2, _ := c.do("POST", "/api/routes", map[string]any{"path_prefix": "/funds/v2", "target_url": e.upstream.URL + "/v2"}, "same")
+	if st != 201 {
 		t.Fatal("create v2")
 	}
-	get("/"+slug+"/funds/v2/nav", nil)
+	get("/"+slug+"/funds/v2/nav", map[string]string{"X-API-Key": c.mkKey(r2["id"].(string), nil)})
 	if e.lastPath != "/v2/nav" {
 		t.Errorf("longest prefix not used: %q", e.lastPath)
 	}
 
 	// body cap (1 KiB in this test)
-	resp, _ := http.Post(e.data.URL+"/"+slug+"/funds/up", "text/plain", bytes.NewReader(make([]byte, 4096)))
+	breq, _ := http.NewRequest("POST", e.data.URL+"/"+slug+"/funds/up", bytes.NewReader(make([]byte, 4096)))
+	breq.Header.Set("X-API-Key", apiKey)
+	resp, _ := http.DefaultClient.Do(breq)
 	resp.Body.Close()
 	if resp.StatusCode != 413 {
 		t.Errorf("oversized body: %d", resp.StatusCode)
@@ -366,11 +392,11 @@ func TestProxyEndToEnd(t *testing.T) {
 	if st, _, _ := c.do("PATCH", "/api/routes/"+id, map[string]any{"is_active": false}, "same"); st != 200 {
 		t.Fatal("deactivate")
 	}
-	if st, _ := get("/"+slug+"/funds/nav", nil); st != 404 {
+	if st, _ := get("/"+slug+"/funds/nav", map[string]string{"X-API-Key": apiKey}); st != 404 {
 		t.Errorf("inactive route still served: %d", st)
 	}
 	c.do("PATCH", "/api/routes/"+id, map[string]any{"is_active": true}, "same")
-	if st, _ := get("/"+slug+"/funds/nav", nil); st != 200 {
+	if st, _ := get("/"+slug+"/funds/nav", map[string]string{"X-API-Key": apiKey}); st != 200 {
 		t.Errorf("reactivated route: %d", st)
 	}
 	if st, _, _ := c.do("DELETE", "/api/routes/"+id, nil, "same"); st != 204 {
@@ -388,17 +414,10 @@ func TestProxyRefusesPrivateTargetsAtRequestTime(t *testing.T) {
 	c := e.newClient(t)
 	slug := "s" + rnd()
 	c.signup(slug)
-	if st, _, _ := c.do("POST", "/api/routes", map[string]any{"path_prefix": "/x", "target_url": e.upstream.URL}, "same"); st != 201 {
-		t.Fatal("create")
-	}
+	key := c.mkKey(c.mkRoute("/x", e.upstream.URL, 60), nil)
 	strict := setup(t, false) // same DB, proxy without allowlist
-	resp, err := http.Get(strict.data.URL + "/" + slug + "/x/y")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 502 {
-		t.Fatalf("private upstream reached: %d", resp.StatusCode)
+	if st, _ := hit(t, strict.data.URL, "/"+slug+"/x/y", key); st != 502 {
+		t.Fatalf("private upstream reached: %d", st)
 	}
 }
 

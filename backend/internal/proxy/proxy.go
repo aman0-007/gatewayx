@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gatewayx/internal/httpx"
+	"gatewayx/internal/logger"
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/routecache"
 	"gatewayx/internal/secrets"
@@ -27,6 +28,8 @@ type RouteSource interface {
 
 type Options struct {
 	Routes       RouteSource
+	Keys         KeySource
+	Limiter      Limiter
 	Box          *secrets.Box
 	AllowCIDRs   []netip.Prefix
 	MaxBodyBytes int64
@@ -111,6 +114,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route, rest, ok := routecache.Match(routes, "/"+after)
 	if !ok {
 		httpx.Error(w, http.StatusNotFound, "route not found")
+		return
+	}
+	if !h.authorize(w, r, route, logger.MetaFrom(r.Context())) {
 		return
 	}
 	u, err := url.Parse(route.TargetURL)

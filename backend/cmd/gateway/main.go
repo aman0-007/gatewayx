@@ -17,8 +17,11 @@ import (
 	"gatewayx/internal/api"
 	"gatewayx/internal/config"
 	"gatewayx/internal/database/db"
+	"gatewayx/internal/keycache"
+	"gatewayx/internal/logger"
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/proxy"
+	"gatewayx/internal/ratelimit"
 	"gatewayx/internal/routecache"
 	"gatewayx/internal/secrets"
 )
@@ -41,9 +44,15 @@ func main() {
 	defer stop()
 
 	// pgxpool connects lazily; /healthz pings it.
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	pcfg, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
 		log.Error("invalid DATABASE_URL") // never log the URL: it contains credentials
+		os.Exit(1)
+	}
+	pcfg.MaxConns = cfg.DBMaxConns // bounded: this is what the auth fallback hits when Redis is down
+	pool, err := pgxpool.NewWithConfig(ctx, pcfg)
+	if err != nil {
+		log.Error("cannot create database pool")
 		os.Exit(1)
 	}
 	defer pool.Close()
@@ -70,20 +79,26 @@ func main() {
 		os.Exit(1)
 	}
 
-	routes := routecache.New(rdb, db.New(pool), cfg.DepTimeout)
+	q := db.New(pool)
+	routes := routecache.New(rdb, q, cfg.DepTimeout)
+	keys := keycache.New(rdb, q, cfg.RedisTimeout)
+	rec := logger.New(logger.PGStore{Q: q}, log, logger.Options{Buffer: cfg.LogBuffer, BatchSize: cfg.LogBatchSize})
+	rec.Start()
 	var allow []string
 	for _, p := range cfg.UpstreamAllowCIDR {
 		allow = append(allow, p.String())
 	}
 
 	control := api.New(api.Deps{
-		Pool: pool, Redis: rdb, Box: box, Routes: routes, Log: log, DepTimeout: cfg.DepTimeout,
+		Pool: pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: cfg.DepTimeout,
 		SessionTTL: cfg.SessionTTL, CookieSecure: cfg.CookieSecure, AllowedOrigins: cfg.AllowedOrigins,
 		OpenAPI: spec, AllowCIDRs: allow,
 	})
-	data := middleware.RequestID(middleware.Recover(log)(proxy.New(proxy.Options{
-		Routes: routes, Box: box, AllowCIDRs: cfg.UpstreamAllowCIDR, MaxBodyBytes: cfg.MaxBodyBytes, Log: log,
-	})))
+	// Order: request ID, then logging (outside auth, so every outcome is recorded), then recover.
+	data := middleware.RequestID(rec.Middleware(middleware.Recover(log)(proxy.New(proxy.Options{
+		Routes: routes, Keys: keys, Limiter: ratelimit.New(rdb, cfg.RedisTimeout),
+		Box: box, AllowCIDRs: cfg.UpstreamAllowCIDR, MaxBodyBytes: cfg.MaxBodyBytes, Log: log,
+	}))))
 
 	newSrv := func(port string, h http.Handler) *http.Server {
 		return &http.Server{
@@ -100,15 +115,22 @@ func main() {
 			errc <- sv.ListenAndServe()
 		}()
 	}
+	shutdownDone := make(chan struct{})
 	go func() {
 		<-ctx.Done()
+		defer close(shutdownDone)
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		for _, sv := range srvs {
 			_ = sv.Shutdown(sctx)
 		}
 	}()
-	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = <-errc
+	if errors.Is(err, http.ErrServerClosed) {
+		<-shutdownDone // wait until in-flight requests finished, then flush logs and counters
+	}
+	rec.Close()
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("server error", "err", err.Error())
 		os.Exit(1)
 	}

@@ -16,6 +16,7 @@ import (
 
 	"gatewayx/internal/database/db"
 	"gatewayx/internal/httpx"
+	"gatewayx/internal/keycache"
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/routecache"
 	"gatewayx/internal/secrets"
@@ -26,6 +27,7 @@ type Deps struct {
 	Redis          *redis.Client
 	Box            *secrets.Box
 	Routes         *routecache.Cache
+	Keys           *keycache.Cache
 	Log            *slog.Logger
 	DepTimeout     time.Duration
 	SessionTTL     time.Duration
@@ -77,7 +79,10 @@ func New(d Deps) http.Handler {
 			r.Get("/{id}", s.getRoute)
 			r.Patch("/{id}", s.updateRoute)
 			r.Delete("/{id}", s.deleteRoute)
+			r.Get("/{id}/keys", s.listKeys)
+			r.Post("/{id}/keys", s.createKey)
 		})
+		r.With(s.requireSession).Delete("/api/keys/{id}", s.revokeKey)
 	})
 	return r
 }
@@ -154,3 +159,13 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func chiParam(r *http.Request, k string) string { return chi.URLParam(r, k) }
+
+type detached struct {
+	context.Context
+	cancel context.CancelFunc
+}
+
+func detach(r *http.Request) detached {
+	c, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+	return detached{c, cancel}
+}

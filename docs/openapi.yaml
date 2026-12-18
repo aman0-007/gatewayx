@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: GateWayX Control Plane API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Management API on :8081. Authentication is a server-side session in the `gwx_session`
     cookie (HttpOnly, SameSite=Lax). Every state-changing request (POST/PATCH/DELETE,
@@ -13,6 +13,7 @@ servers:
 tags:
   - name: Auth
   - name: Routes
+  - name: API keys
   - name: Health
 paths:
   /healthz:
@@ -134,6 +135,47 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/routes/{id}/keys:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Route id }
+    get:
+      tags: [API keys]
+      summary: List the API keys of one of the current user's routes
+      description: Only the display prefix is returned, never the key itself.
+      security: [{ session: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ApiKey" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [API keys]
+      summary: Create an API key for a route
+      description: The raw key (`gwx_live_...`) is returned once, in `key`. Only its SHA-256 hash and a short prefix are stored.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApiKeyCreate" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ApiKeyCreated" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/keys/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Key id }
+    delete:
+      tags: [API keys]
+      summary: Revoke an API key
+      description: Takes effect on the data plane immediately (PostgreSQL commit, then the Redis entry is overwritten). Revoking twice is allowed.
+      security: [{ session: [] }]
+      responses:
+        "200": { description: Revoked, content: { application/json: { schema: { $ref: "#/components/schemas/ApiKey" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Key not found (or not owned by the user), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: gwx_session }
@@ -204,3 +246,26 @@ components:
         - type: object
           properties:
             upstream_secret: { type: string, description: Shown only once. }
+    ApiKeyCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 100 }
+        rate_limit_rpm: { type: integer, minimum: 1, maximum: 1000000, description: Overrides the route default when set. }
+    ApiKey:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        route_id: { type: string, format: uuid }
+        name: { type: string }
+        key_prefix: { type: string, example: gwx_live_AbC }
+        rate_limit_rpm: { type: integer, nullable: true }
+        is_revoked: { type: boolean }
+        last_used_at: { type: string, format: date-time, nullable: true, description: Updated in batches. }
+        created_at: { type: string, format: date-time }
+    ApiKeyCreated:
+      allOf:
+        - $ref: "#/components/schemas/ApiKey"
+        - type: object
+          properties:
+            key: { type: string, description: The raw key. Shown only once. }

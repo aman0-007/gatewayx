@@ -23,10 +23,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {items.map((t) => {
           const I = icon[t.kind]
           return (
-            <div key={t.id} className="anim-sheet pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border border-border bg-surface p-3 text-sm text-fg shadow-lg">
-              <I className={`mt-0.5 size-4 shrink-0 ${color[t.kind]}`} aria-hidden />
+            <div key={t.id} className="anim-sheet pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-md border border-border bg-surface p-3 text-sm text-fg shadow-lg">
+              <I className={`mt-0.5 size-4 shrink-0 ${color[t.kind]}`} strokeWidth={1.5} aria-hidden />
               <span className="min-w-0 flex-1 break-words">{t.text}</span>
-              <button onClick={() => dismiss(t.id)} aria-label="Dismiss" className="-m-2 grid size-10 place-items-center rounded text-subtle hover:text-fg"><X className="size-4" /></button>
+              <button onClick={() => dismiss(t.id)} aria-label="Dismiss" className="-m-2 grid size-10 place-items-center rounded text-muted hover:text-fg"><X className="size-4" strokeWidth={1.5} /></button>
             </div>
           )
         })}

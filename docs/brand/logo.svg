@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="64" viewBox="0 0 150 32" fill="none">
+  <title>GateWayX</title>
+  <g transform="translate(2 4)">
+    <rect fill="#1B1A17" x="1.5" y="2.5" width="21" height="3"/>
+    <rect fill="#1B1A17" x="3.5" y="5.5" width="3" height="16"/>
+    <rect fill="#1B1A17" x="17.5" y="5.5" width="3" height="16"/>
+    <path d="M8.75 9.25 15.25 18.75M15.25 9.25 8.75 18.75" stroke="#D6471F" stroke-width="2.25" stroke-linecap="square"/>
+  </g>
+  <text x="33" y="23.5" font-family="Fraunces, Georgia, 'Times New Roman', serif" font-size="19" font-weight="600" letter-spacing="-0.2" fill="#1B1A17">GateWay<tspan fill="#D6471F">X</tspan></text>
+</svg>

@@ -1,86 +1,116 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+
+/* Fraunces variable, latin subset only (the package ships no latin-only stylesheet). */
+@font-face {
+  font-family: "Fraunces Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Design tokens. Light is the default; .dark overrides. */
+/*
+ * "Paper and ink". One accent (vermilion). See docs/DESIGN.md for rules and contrast notes.
+ * --accent is for marks, rings and chart series only; text and links use --accent-text.
+ */
 :root {
-  --bg: #f8f9fb;
-  --surface: #ffffff;
-  --surface-2: #f3f4f7;
-  --border: #e3e6ec;
-  --border-strong: #cdd2dc;
-  --fg: #12151c;
-  --fg-muted: #4b5262;
-  --fg-subtle: #5f6779;
+  --bg: #f6f3ec;          /* paper */
+  --surface: #fffdf8;
+  --surface-2: #efebe1;
+  --border: #ddd7c9;
+  --border-strong: #968e7c; /* input outlines, >= 3:1 on surface */
+  --fg: #1b1a17;          /* ink */
+  --fg-muted: #6b665c;
+  --fg-subtle: #6b665c;
 
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-fg: #ffffff;
-  --accent-soft: #eef0ff;
-  --accent-soft-fg: #4338ca;
+  --accent: #d6471f;
+  --accent-text: #b33a16;
+  --accent-soft: #f7e3da;
+  --accent-soft-fg: #b33a16;
+  --accent-hover: #b33a16;
+  --accent-fg: #fffdf8;
 
-  --success: #15803d;
-  --success-soft: #e6f6ec;
-  --warning: #a16207;
-  --warning-soft: #fef6dc;
-  --danger: #b91c1c;
-  --danger-soft: #fdeaea;
-  --info: #0369a1;
-  --info-soft: #e5f3fb;
+  --primary: #1b1a17;     /* ink-filled primary button */
+  --primary-hover: #36332d;
+  --primary-fg: #fffdf8;
 
-  --chart-1: #4f46e5;
-  --chart-2: #0891b2;
-  --chart-3: #d97706;
-  --chart-4: #dc2626;
-  --chart-grid: #e8ebf0;
+  --success: #44702f;
+  --success-soft: #e7eedf;
+  --warning: #835f07;
+  --warning-soft: #f4ebd0;
+  --danger: #a3262a;
+  --danger-soft: #f5e1de;
+  --danger-fg: #fffdf8;
+  --info: #4f5b66;
+  --info-soft: #e8eaeb;
 
-  --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06);
-  --shadow-md: 0 4px 12px -2px rgb(16 24 40 / 0.1), 0 2px 4px -2px rgb(16 24 40 / 0.06);
-  --shadow-lg: 0 16px 40px -8px rgb(16 24 40 / 0.22);
+  --chart-1: #d6471f;     /* primary series: accent */
+  --chart-2: #1b1a17;
+  --chart-3: #b98a12;
+  --chart-4: #a3262a;
+  --chart-grid: #e6e0d3;
+
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 6px 20px -6px rgb(27 26 23 / 0.18);
+  --shadow-lg: 0 18px 40px -12px rgb(27 26 23 / 0.28);
   color-scheme: light;
 }
 
 .dark {
-  --bg: #0b0d12;
-  --surface: #12151c;
-  --surface-2: #1a1e28;
-  --border: #252a36;
-  --border-strong: #353c4c;
-  --fg: #eceef3;
-  --fg-muted: #b0b6c4;
-  --fg-subtle: #8f97a8;
+  --bg: #171511;
+  --surface: #1f1c17;
+  --surface-2: #27231d;
+  --border: #34302a;
+  --border-strong: #776f60;
+  --fg: #ece7da;
+  --fg-muted: #a39d8e;
+  --fg-subtle: #a39d8e;
 
-  --accent: #6366f1;
-  --accent-hover: #7578f5;
-  --accent-fg: #ffffff;
-  --accent-soft: #1e2142;
-  --accent-soft-fg: #b4b8ff;
+  --accent: #f06a3e;
+  --accent-text: #f27f58;
+  --accent-soft: #35211a;
+  --accent-soft-fg: #f27f58;
+  --accent-hover: #f27f58;
+  --accent-fg: #171511;
 
-  --success: #4ade80;
-  --success-soft: #11291b;
-  --warning: #fbbf24;
-  --warning-soft: #2e2410;
-  --danger: #f87171;
-  --danger-soft: #331517;
-  --info: #5cc0f2;
-  --info-soft: #0f2533;
+  --primary: #ece7da;     /* paper-filled primary button */
+  --primary-hover: #d8d2c3;
+  --primary-fg: #171511;
 
-  --chart-1: #818cf8;
-  --chart-2: #22d3ee;
-  --chart-3: #fbbf24;
-  --chart-4: #f87171;
-  --chart-grid: #232836;
+  --success: #8db878;
+  --success-soft: #1f2a1a;
+  --warning: #e0b84a;
+  --warning-soft: #2e2614;
+  --danger: #e06c6f;
+  --danger-soft: #331c1c;
+  --danger-fg: #171511;
+  --info: #a6b1bb;
+  --info-soft: #252a2e;
 
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.5);
-  --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.7);
+  --chart-1: #f06a3e;
+  --chart-2: #ece7da;
+  --chart-3: #e0b84a;
+  --chart-4: #e06c6f;
+  --chart-grid: #2c2923;
+
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 6px 20px -6px rgb(0 0 0 / 0.55);
+  --shadow-lg: 0 18px 40px -12px rgb(0 0 0 / 0.7);
   color-scheme: dark;
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
 
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -91,23 +121,30 @@
   --color-muted: var(--fg-muted);
   --color-subtle: var(--fg-subtle);
   --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
   --color-accent-hover: var(--accent-hover);
   --color-accent-fg: var(--accent-fg);
   --color-accent-soft: var(--accent-soft);
   --color-accent-soft-fg: var(--accent-soft-fg);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-fg: var(--primary-fg);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-danger-fg: var(--danger-fg);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
 
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-xs: 4px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-2xl: 8px;
 
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
@@ -116,18 +153,29 @@
 
 html {
   font-family: var(--font-sans);
-  font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 body {
   background: var(--bg);
   color: var(--fg);
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.55;
   overflow-x: hidden;
 }
-h1, h2, h3 { letter-spacing: -0.015em; }
+h1, h2, h3 { letter-spacing: -0.01em; }
+.font-display { font-variation-settings: "opsz" 72; letter-spacing: -0.02em; }
 .num { font-variant-numeric: tabular-nums; }
+a { text-underline-offset: 3px; }
+
+/* Small mono section label: "01 / How it works" */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
 
 :focus-visible {
   outline: 2px solid var(--accent);
@@ -135,7 +183,7 @@ h1, h2, h3 { letter-spacing: -0.015em; }
 }
 
 @keyframes slide-in-left { from { transform: translateX(-100%); } to { transform: none; } }
-@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes sheet-up { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .anim-slide { animation: slide-in-left 180ms ease-out; }
@@ -148,5 +196,6 @@ h1, h2, h3 { letter-spacing: -0.015em; }
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -1,0 +1,30 @@
+# UI brief: Part B checklist (done; see PROGRESS.md notes; design rules in docs/DESIGN.md)
+
+- B1 Routes list: table on desktop, stacked cards on mobile, no page-level horizontal scroll
+- B1 Row: mono path chip, truncated target + copy, status and breaker badges, cache/limit tags, row menu, links to detail
+- B1 Create/edit modals with helper text; keep the one-time upstream secret dialog and warning
+- B2 /app/routes/:id with nested URL tabs (overview, keys, logs, test); back button works
+- B2 Header: path chip, gateway URL + copy (VITE_GATEWAY_URL, default http://localhost:18080), pause/resume switch, breaker badge, edit, delete (danger confirm)
+- B2 Overview tab: settings summary, stat cards, traffic chart, latency percentiles via stats endpoints with route_id, labelled "estimated"
+- B2 Keys tab: prefix mono, last used, custom limit, revoked badge; create with one-time key dialog; revoke confirm
+- B2 Logs tab: recent logs at max limit filtered client-side by route; SSE filtered too; note when older requests are hidden
+- B2 Logs tab: status chips, method badges, request ID, relative times, pause/resume, connection indicator
+- B2 Test tab: method select, path prefilled, headers editor, JSON body, API key input (password + show/hide, hint to Keys tab)
+- B2 Test tab: Vite proxy /gw -> http://127.0.0.1:18080 (strip /gw); base from VITE_TEST_PROXY_BASE (default /gw); document in .env.example
+- B2 Test tab: refuse paths outside this route's slug + prefix
+- B2 Test tab: key only in component state, sent as X-API-Key, never persisted or logged, cleared on unmount
+- B2 Test tab: status badge, elapsed, size, headers (highlight X-Cache, X-RateLimit-*, Retry-After, X-Request-Id)
+- B2 Test tab: body pretty-printed if JSON, truncated at 100 KB with a notice
+- B2 Test tab: hints for 401, 403, 404, 429 (Retry-After), 502/503/504
+- B2 Test tab: "Copy as curl" with YOUR_API_KEY; "Send 20 requests" burst (capped, rate-limit warning, count per status)
+- B3 Keys page: route selector, same key list and dialogs as the detail tab
+- B4 Getting started page + compact card on Overview until finished or dismissed
+- B4 Steps from API data only: route exists, key exists, total requests > 0 (poll 5s while active), view route Logs tab
+- B4 Each step: one line + deep link (steps 2 and 3 go to first route's Keys and Test tabs)
+- B4 Ready-made curl from real slug + first prefix with YOUR_API_KEY; progress indicator; dismiss flag only in localStorage; quiet success
+- B5 Overview: stat cards, segmented range, themed accessible charts, soft grid, clear tooltips, skeletons
+- B5 Live Logs: tidy mono list, connection indicator, pause/resume, rate-limited IPs panel, compact rows on mobile
+- B6 Every page: loading, empty (one sentence + one action), error (message + retry); toasts for success
+- B7 No horizontal scroll at 360px; 40px touch targets; visible focus; labels on inputs; aria on dialogs/menus/tabs
+- B7 Contrast >= 4.5:1 both themes; reduced motion respected; raw keys and secrets shown once, never persisted
+- After B: tick PROGRESS.md (Route detail and test panel, Onboarding), lint + build, suggest commit, stop

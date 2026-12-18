@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none">
+  <title>GateWayX</title>
+  <rect fill="#1B1A17" x="1.5" y="2.5" width="21" height="3"/>
+  <rect fill="#1B1A17" x="3.5" y="5.5" width="3" height="16"/>
+  <rect fill="#1B1A17" x="17.5" y="5.5" width="3" height="16"/>
+  <path d="M8.75 9.25 15.25 18.75M15.25 9.25 8.75 18.75" stroke="#D6471F" stroke-width="2.25" stroke-linecap="square"/>
+</svg>

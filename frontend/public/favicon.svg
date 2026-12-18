@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <style>
+    .ink { fill: #1B1A17 } .x { stroke: #D6471F }
+    @media (prefers-color-scheme: dark) { .ink { fill: #ECE7DA } .x { stroke: #F06A3E } }
+  </style>
+  <rect class="ink" x="1.5" y="2.5" width="21" height="3"/>
+  <rect class="ink" x="3.5" y="5.5" width="3" height="16"/>
+  <rect class="ink" x="17.5" y="5.5" width="3" height="16"/>
+  <path class="x" d="M8.75 9.25 15.25 18.75M15.25 9.25 8.75 18.75" stroke-width="2.25" stroke-linecap="square"/>
+</svg>

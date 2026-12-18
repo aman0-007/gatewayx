@@ -41,7 +41,7 @@ export function Modal({ title, description, onClose, children, dismissible = tru
     }
   }, [dismissible])
   return (
-    <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-black/55 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && dismissible && onClose()}>
+    <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-[#1b1a17]/45 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && dismissible && onClose()}>
       <div
         ref={ref}
         tabIndex={-1}
@@ -49,16 +49,16 @@ export function Modal({ title, description, onClose, children, dismissible = tru
         aria-modal="true"
         aria-labelledby={`${id}-t`}
         aria-describedby={description ? `${id}-d` : undefined}
-        className="anim-sheet max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-surface p-5 shadow-lg outline-none sm:max-w-lg sm:rounded-xl"
+        className="anim-sheet max-h-[92dvh] w-full overflow-y-auto rounded-t-lg border border-border bg-surface p-5 shadow-lg outline-none sm:max-w-lg sm:rounded-lg"
       >
         <div className="mb-4 flex items-start gap-3">
           {icon}
           <div className="min-w-0 flex-1">
-            <h2 id={`${id}-t`} className="text-base font-semibold text-fg">{title}</h2>
+            <h2 id={`${id}-t`} className="font-display text-lg font-medium text-fg">{title}</h2>
             {description && <p id={`${id}-d`} className="mt-1 text-sm text-muted">{description}</p>}
           </div>
           {dismissible && (
-            <button onClick={onClose} aria-label="Close" className="-m-2 grid size-10 place-items-center rounded-md text-subtle hover:bg-surface-2 hover:text-fg"><X className="size-4" /></button>
+            <button onClick={onClose} aria-label="Close" className="-m-2 grid size-10 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg"><X className="size-4" strokeWidth={1.5} /></button>
           )}
         </div>
         {children}
@@ -72,7 +72,7 @@ export function ConfirmDialog({ title, message, confirmLabel, busy, error, onCon
 }) {
   return (
     <Modal title={title} description={message} onClose={onCancel}
-      icon={<div className="grid size-9 shrink-0 place-items-center rounded-full bg-danger-soft text-danger"><AlertTriangle className="size-4" aria-hidden /></div>}>
+      icon={<AlertTriangle className="mt-1 size-5 shrink-0 text-danger" strokeWidth={1.5} aria-hidden />}>
       {error && <div className="mb-3"><ErrorState message={error} compact /></div>}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button variant="secondary" onClick={onCancel} data-autofocus>Cancel</Button>
@@ -86,8 +86,8 @@ export function ConfirmDialog({ title, message, confirmLabel, busy, error, onCon
 export function SecretDialog({ title, secretLabel, secret, onClose }: { title: string; secretLabel: string; secret: string; onClose: () => void }) {
   return (
     <Modal title={title} onClose={onClose} dismissible={false}
-      icon={<div className="grid size-9 shrink-0 place-items-center rounded-full bg-warning-soft text-warning"><ShieldAlert className="size-4" aria-hidden /></div>}>
-      <div role="alert" className="rounded-lg border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
+      icon={<ShieldAlert className="mt-1 size-5 shrink-0 text-warning" strokeWidth={1.5} aria-hidden />}>
+      <div role="alert" className="rounded-md border border-warning/40 bg-warning-soft p-3 text-sm text-warning">
         <strong className="font-semibold">Copy the {secretLabel} now.</strong> It is shown only once and cannot be retrieved later.
       </div>
       <div className="mt-4 flex items-stretch gap-2">
@@ -106,7 +106,7 @@ export function Tooltip({ text, children }: { text: string; children: ReactNode 
   return (
     <span className="group relative inline-flex" aria-describedby={id}>
       {children}
-      <span id={id} role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-1.5 -translate-x-1/2 rounded-md bg-fg px-2 py-1 text-xs whitespace-nowrap text-bg opacity-0 shadow-md transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+      <span id={id} role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-40 mb-1.5 -translate-x-1/2 rounded bg-fg px-2 py-1 text-xs whitespace-nowrap text-bg opacity-0 shadow-md transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
         {text}
       </span>
     </span>
@@ -142,7 +142,7 @@ export function Menu({ label, trigger, items, align = 'right', header }: { label
         {trigger}
       </button>
       {open && (
-        <div id={id} role="menu" aria-label={label} className={cx('anim-fade absolute z-40 mt-1 min-w-48 rounded-lg border border-border bg-surface p-1 shadow-lg', align === 'right' ? 'right-0' : 'left-0')}>
+        <div id={id} role="menu" aria-label={label} className={cx('anim-fade absolute z-40 mt-1 min-w-48 rounded-md border border-border bg-surface p-1 shadow-md', align === 'right' ? 'right-0' : 'left-0')}>
           {header}
           {items.map((i) => (
             <button key={i.label} role="menuitem" type="button" onClick={() => { setOpen(false); i.onSelect() }}

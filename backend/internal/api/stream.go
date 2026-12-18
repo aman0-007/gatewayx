@@ -9,7 +9,10 @@ import (
 	"gatewayx/internal/httpx"
 )
 
-const heartbeatEvery = 15 * time.Second
+const (
+	heartbeatEvery = 15 * time.Second
+	maxStreamAge   = time.Hour // the browser's EventSource reconnects on its own
+)
 
 // logStream is the tenant's live request feed (SSE). Events come from the
 // in-process hub and are filtered by the session user.
@@ -36,11 +39,22 @@ func (s *Server) logStream(w http.ResponseWriter, r *http.Request) {
 	}
 	hb := time.NewTicker(heartbeatEvery)
 	defer hb.Stop()
+	maxAge := time.NewTimer(maxStreamAge)
+	defer maxAge.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-s.Hub.Done():
+			return
+		case <-maxAge.C:
+			return
 		case <-hb.C:
+			// End the stream once the session is gone (logout, expiry). A Redis
+			// error is not proof of that, so only a definite "no session" ends it.
+			if _, err := s.sess.get(r.Context(), r); err == errNoSession {
+				return
+			}
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
 				return
 			}

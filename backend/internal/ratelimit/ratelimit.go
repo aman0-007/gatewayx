@@ -69,6 +69,10 @@ func (l *Limiter) Allow(ctx context.Context, routeID, keyHash string, limit int)
 		if err == nil && len(v) == 3 {
 			return Result{Allowed: v[0] == 1, Limit: limit, Remaining: int(v[1]), RetryAfter: time.Duration(v[2]) * time.Millisecond}
 		}
+		if ctx.Err() != nil {
+			// The caller went away; that says nothing about Redis. Don't switch everyone to the fallback.
+			return Result{Allowed: false, Limit: limit}
+		}
 		l.skipUntil.Store(time.Now().Add(redisBackoff).UnixNano())
 	}
 	r := l.mem.allow(rk, limit, time.Now())

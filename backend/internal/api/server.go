@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -52,12 +53,13 @@ type Server struct {
 	Deps
 	q    *db.Queries
 	sess *sessionStore
+	thr  *authThrottle
 }
 
 const maxJSONBody = 1 << 20
 
 func New(d Deps) http.Handler {
-	s := &Server{Deps: d, q: db.New(d.Pool)}
+	s := &Server{Deps: d, q: db.New(d.Pool), thr: newAuthThrottle()}
 	s.sess = &sessionStore{rdb: d.Redis, ttl: d.SessionTTL, timeout: d.DepTimeout, secure: d.CookieSecure}
 	if s.LookupIP == nil {
 		s.LookupIP = func(ctx context.Context, host string) ([]net.IP, error) {
@@ -66,7 +68,7 @@ func New(d Deps) http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.Recover(d.Log))
+	r.Use(middleware.RequestID, middleware.Recover(d.Log), securityHeaders)
 	r.Get("/healthz", s.healthz)
 	r.Get("/docs", s.docsPage)
 	r.Get("/docs/openapi.yaml", s.openapiSpec)
@@ -107,15 +109,31 @@ func New(d Deps) http.Handler {
 	return r
 }
 
+// securityHeaders adds baseline browser hardening; API responses are never cached.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.DepTimeout)
 	defer cancel()
 	if err := s.Pool.Ping(ctx); err != nil {
-		http.Error(w, "postgres unavailable", http.StatusServiceUnavailable)
+		s.Log.Warn("healthz: postgres unavailable")
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if err := s.Redis.Ping(ctx).Err(); err != nil {
-		http.Error(w, "redis unavailable", http.StatusServiceUnavailable)
+		s.Log.Warn("healthz: redis unavailable")
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	_, _ = w.Write([]byte("ok"))

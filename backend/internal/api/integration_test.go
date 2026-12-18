@@ -445,3 +445,20 @@ func prefixes(cidrs []string) []netip.Prefix {
 	}
 	return out
 }
+
+// Review H-1: repeated failed logins for one email get 429 before any hashing.
+func TestLoginLockoutAfterRepeatedFailures(t *testing.T) {
+	e := setup(t, false)
+	c := e.newClient(t)
+	email := c.signup("u" + rnd())
+	last := 0
+	for i := 0; i < 12; i++ {
+		last, _, _ = c.do("POST", "/api/auth/login", map[string]string{"email": email, "password": "wrong-password-123"}, "same")
+	}
+	if last != 429 {
+		t.Fatalf("expected 429 after repeated failures, got %d", last)
+	}
+	if st, _, _ := c.do("POST", "/api/auth/login", map[string]string{"email": email, "password": "correct-horse-battery"}, "same"); st != 429 {
+		t.Fatalf("locked email must stay locked even with the right password, got %d", st)
+	}
+}

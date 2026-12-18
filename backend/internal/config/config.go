@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -52,6 +53,9 @@ type Config struct {
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
 	IdleTimeout       time.Duration
+
+	// Warnings lists weakened-but-allowed settings; main logs them at startup.
+	Warnings []string
 }
 
 func Load() (*Config, error) {
@@ -121,6 +125,9 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("COOKIE_SECURE must be true or false")
 	}
 	c.CookieSecure = secure
+	if !secure {
+		c.Warnings = append(c.Warnings, "COOKIE_SECURE=false: session cookies are sent over plain HTTP (local development only)")
+	}
 
 	key, err := base64.StdEncoding.DecodeString(os.Getenv("ENCRYPTION_KEY"))
 	if err != nil || len(key) != 32 {
@@ -130,7 +137,11 @@ func Load() (*Config, error) {
 
 	for _, s := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
 		if s = strings.TrimSpace(s); s != "" {
-			c.AllowedOrigins = append(c.AllowedOrigins, strings.TrimRight(s, "/"))
+			s = strings.TrimRight(s, "/")
+			if u, err := url.Parse(s); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.User != nil {
+				return nil, fmt.Errorf("ALLOWED_ORIGINS: %q must look like https://app.example.com (no wildcards)", s)
+			}
+			c.AllowedOrigins = append(c.AllowedOrigins, s)
 		}
 	}
 
@@ -141,6 +152,12 @@ func Load() (*Config, error) {
 		p, err := netip.ParsePrefix(s)
 		if err != nil {
 			return nil, fmt.Errorf("UPSTREAM_ALLOW_CIDRS: invalid CIDR %q", s)
+		}
+		// The operator allowlist overrides the SSRF block list, so it must never reopen cloud metadata.
+		for _, meta := range []string{"169.254.169.254", "fd00:ec2::254"} {
+			if p.Contains(netip.MustParseAddr(meta)) {
+				return nil, fmt.Errorf("UPSTREAM_ALLOW_CIDRS: %q includes the cloud metadata address %s", s, meta)
+			}
 		}
 		c.UpstreamAllowCIDR = append(c.UpstreamAllowCIDR, p)
 	}
@@ -192,6 +209,22 @@ func Load() (*Config, error) {
 	}
 	if c.ShieldAllowlist, err = prefixes("SHIELD_ALLOWLIST_CIDRS"); err != nil {
 		return nil, err
+	}
+	for _, p := range c.TrustedProxies {
+		if p.Bits() == 0 {
+			return nil, fmt.Errorf("TRUSTED_PROXIES: %s would trust X-Forwarded-For from every address", p)
+		}
+	}
+	for _, d := range []struct {
+		name string
+		v    int
+	}{{"SHIELD_MAX_CONNS_PER_IP", c.ShieldMaxConns}, {"SHIELD_BURST_LIMIT", c.ShieldBurstLimit}, {"SHIELD_AUTH_FAIL_LIMIT", c.ShieldAuthFails}} {
+		if d.v == 0 {
+			c.Warnings = append(c.Warnings, d.name+"=0: this shield protection is disabled")
+		}
+	}
+	if len(c.ShieldAllowlist) > 0 {
+		c.Warnings = append(c.Warnings, "SHIELD_ALLOWLIST_CIDRS is set: those clients bypass every shield limit")
 	}
 	return c, nil
 }

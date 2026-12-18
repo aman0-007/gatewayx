@@ -214,3 +214,22 @@ func TestListenerCapsConnectionsPerIP(t *testing.T) {
 	}
 	s2.Close()
 }
+
+func TestIPv6TrackedPerSlash64(t *testing.T) {
+	s := New(Config{BurstLimit: 3, BurstWindow: time.Minute, BanDuration: time.Minute}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	// Four different addresses in one /64 share one budget.
+	var banned bool
+	for i, a := range []string{"2001:db8:1:1::1", "2001:db8:1:1::2", "2001:db8:1:1::3", "2001:db8:1:1::4"} {
+		_, b := s.check(netip.MustParseAddr(a))
+		if i < 3 && b {
+			t.Fatalf("banned too early at %d", i)
+		}
+		banned = b
+	}
+	if !banned {
+		t.Fatal("rotating addresses inside one /64 escaped the burst limit")
+	}
+	if _, b := s.check(netip.MustParseAddr("2001:db8:1:2::1")); b {
+		t.Fatal("a different /64 must not be affected")
+	}
+}

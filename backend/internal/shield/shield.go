@@ -105,9 +105,12 @@ func (s *Shield) LogSummary() {
 
 // Cleanup drops expired bans, counters and key blocks.
 func (s *Shield) Cleanup() {
-	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.cleanupLocked(s.now())
+}
+
+func (s *Shield) cleanupLocked(now time.Time) {
 	for ip, until := range s.banned {
 		if !now.Before(until) {
 			delete(s.banned, ip)
@@ -137,6 +140,15 @@ func inAny(ps []netip.Prefix, ip netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// limitKey is the table key for an IP: IPv6 clients are tracked per /64, since
+// one subscriber normally owns a whole /64 and could otherwise rotate addresses.
+func limitKey(ip netip.Addr) netip.Addr {
+	if ip.Is6() && !ip.Is4In6() {
+		return netip.PrefixFrom(ip, 64).Masked().Addr()
+	}
+	return ip
 }
 
 func (s *Shield) allowlisted(ip netip.Addr) bool { return inAny(s.cfg.Allowlist, ip) }
@@ -207,6 +219,7 @@ func (s *Shield) Middleware(next http.Handler) http.Handler {
 
 // check records one request and reports whether the IP is banned.
 func (s *Shield) check(ip netip.Addr) (time.Duration, bool) {
+	ip = limitKey(ip)
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -222,6 +235,9 @@ func (s *Shield) check(ip netip.Addr) (time.Duration, bool) {
 	}
 	w := s.burst[ip]
 	if w == nil {
+		if len(s.burst) >= maxTracked {
+			s.cleanupLocked(now)
+		}
 		if len(s.burst) >= maxTracked {
 			s.cUntracked.Add(1)
 			return 0, false
@@ -255,11 +271,15 @@ func (s *Shield) AuthFailed(ip netip.Addr) {
 	if s == nil || s.cfg.AuthFailLimit <= 0 || !ip.IsValid() || s.allowlisted(ip) {
 		return
 	}
+	ip = limitKey(ip)
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w := s.fails[ip]
 	if w == nil {
+		if len(s.fails) >= maxTracked {
+			s.cleanupLocked(now)
+		}
 		if len(s.fails) >= maxTracked {
 			s.cUntracked.Add(1)
 			return
@@ -347,6 +367,7 @@ func (l *limitListener) Accept() (net.Conn, error) {
 		if !ip.IsValid() || inAny(l.s.cfg.TrustedProxies, ip) || l.s.allowlisted(ip) {
 			return c, nil
 		}
+		ip = limitKey(ip)
 		l.s.connMu.Lock()
 		if l.s.conns[ip] >= l.s.cfg.MaxConnsPerIP {
 			l.s.connMu.Unlock()

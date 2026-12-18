@@ -20,6 +20,7 @@ import (
 const (
 	TTL         = 60 * time.Second
 	negativeTTL = 10 * time.Second
+	dbTimeout   = 2 * time.Second
 )
 
 // Entry is the cached form of an api_keys row. Found=false is a negative entry.
@@ -73,7 +74,9 @@ func (c *Cache) Get(ctx context.Context, hash string) (Entry, error) {
 			return e, nil
 		}
 	}
-	row, err := c.q.GetAPIKeyByHash(ctx, hash)
+	dctx, dcancel := context.WithTimeout(ctx, dbTimeout) // a stalled PostgreSQL must not hang requests
+	row, err := c.q.GetAPIKeyByHash(dctx, hash)
+	dcancel()
 	var e Entry
 	ttl := TTL
 	switch {

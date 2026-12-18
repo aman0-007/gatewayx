@@ -40,6 +40,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { description: Email or workspace_slug already taken, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: "Too many attempts from this IP, or too many failed logins for this email; see Retry-After", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Server busy (password hashing capacity) or dependency down, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/auth/login:
     post:
       tags: [Auth]
@@ -55,12 +57,15 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/User" } } }
         "401": { description: Invalid email or password, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { description: "Too many attempts from this IP, or too many failed logins for this email; see Retry-After", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Server busy (password hashing capacity) or dependency down, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/auth/logout:
     post:
       tags: [Auth]
       summary: End the session
       responses:
         "204": { description: Session destroyed and cookie cleared }
+        "503": { description: Cookie cleared but the server-side session could not be deleted (Redis down); retry, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/auth/me:
     get:

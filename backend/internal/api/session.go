@@ -16,10 +16,15 @@ import (
 
 const cookieName = "gwx_session"
 
+// maxSessionAge is the absolute lifetime; SessionTTL is the idle timeout and
+// is renewed on every use.
+const maxSessionAge = 30 * 24 * time.Hour
+
 type session struct {
-	UserID string `json:"user_id"`
-	Email  string `json:"email"`
-	Slug   string `json:"workspace_slug"`
+	Created int64  `json:"created,omitempty"` // unix seconds; 0 for sessions made before this field existed
+	UserID  string `json:"user_id"`
+	Email   string `json:"email"`
+	Slug    string `json:"workspace_slug"`
 }
 
 type sessionStore struct {
@@ -42,6 +47,7 @@ func (s *sessionStore) create(ctx context.Context, w http.ResponseWriter, sess s
 		return err
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
+	sess.Created = time.Now().Unix()
 	b, _ := json.Marshal(sess)
 	rctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
@@ -64,7 +70,7 @@ func (s *sessionStore) get(ctx context.Context, r *http.Request) (*session, erro
 	}
 	rctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	b, err := s.rdb.Get(rctx, sessKey(c.Value)).Bytes()
+	b, err := s.rdb.GetEx(rctx, sessKey(c.Value), s.ttl).Bytes() // sliding idle timeout
 	if errors.Is(err, redis.Nil) {
 		return nil, errNoSession
 	}
@@ -75,17 +81,24 @@ func (s *sessionStore) get(ctx context.Context, r *http.Request) (*session, erro
 	if json.Unmarshal(b, &sess) != nil {
 		return nil, errNoSession
 	}
+	if sess.Created > 0 && time.Since(time.Unix(sess.Created, 0)) > maxSessionAge {
+		_ = s.rdb.Del(rctx, sessKey(c.Value)).Err()
+		return nil, errNoSession
+	}
 	return &sess, nil
 }
 
-func (s *sessionStore) destroy(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+// destroy clears the cookie and deletes the server-side session. It returns
+// the Redis error, if any: the cookie is cleared either way.
+func (s *sessionStore) destroy(ctx context.Context, w http.ResponseWriter, r *http.Request) (derr error) {
 	if c, err := r.Cookie(cookieName); err == nil && c.Value != "" {
 		rctx, cancel := context.WithTimeout(ctx, s.timeout)
-		_ = s.rdb.Del(rctx, sessKey(c.Value)).Err()
+		derr = s.rdb.Del(rctx, sessKey(c.Value)).Err()
 		cancel()
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode,
 	})
+	return derr
 }

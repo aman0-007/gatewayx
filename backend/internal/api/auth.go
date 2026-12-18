@@ -18,7 +18,8 @@ import (
 
 var (
 	slugRe   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{1,30})[a-z0-9]$`)
-	reserved = map[string]bool{"api": true, "admin": true, "login": true, "docs": true, "healthz": true}
+	reserved = map[string]bool{"api": true, "admin": true, "login": true, "docs": true, "healthz": true,
+		"www": true, "static": true, "assets": true, "signup": true, "metrics": true, "health": true, "app": true}
 	// Precomputed so unknown-email logins cost the same as wrong-password ones.
 	dummyHash, _ = hashPassword("dummy-password-for-timing")
 )
@@ -36,6 +37,9 @@ type userResp struct {
 }
 
 func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
+	if !s.ipAllowed(w, r) {
+		return
+	}
 	var in credentials
 	if !decode(w, r, &in) {
 		return
@@ -59,7 +63,13 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "workspace_slug is reserved")
 		return
 	}
+	release, ok := s.thr.acquire(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusServiceUnavailable, "service busy")
+		return
+	}
 	hash, err := hashPassword(in.Password)
+	release()
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "internal error")
 		return
@@ -71,7 +81,7 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 			httpx.Error(w, http.StatusConflict, "email or workspace_slug already taken")
 			return
 		}
-		s.Log.Error("signup failed", "request_id", reqID(r))
+		s.Log.Error("signup failed", "request_id", reqID(r), "err_class", errClass(err))
 		httpx.Error(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -82,24 +92,40 @@ func (s *Server) signup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if !s.ipAllowed(w, r) {
+		return
+	}
 	var in credentials
 	if !decode(w, r, &in) {
 		return
 	}
-	u, err := s.q.GetUserByEmail(r.Context(), strings.ToLower(strings.TrimSpace(in.Email)))
-	if errors.Is(err, pgx.ErrNoRows) {
-		verifyPassword(in.Password, dummyHash)
-		httpx.Error(w, http.StatusUnauthorized, "invalid email or password")
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+	if s.thr.emailLocked(email) {
+		tooMany(w)
 		return
 	}
-	if err != nil {
+	u, err := s.q.GetUserByEmail(r.Context(), email)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		httpx.Error(w, http.StatusServiceUnavailable, "service unavailable")
 		return
 	}
-	if !verifyPassword(in.Password, u.PasswordHash) {
+	release, ok := s.thr.acquire(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusServiceUnavailable, "service busy")
+		return
+	}
+	hash := dummyHash // unknown email costs the same as a wrong password
+	if err == nil {
+		hash = u.PasswordHash
+	}
+	good := verifyPassword(in.Password, hash)
+	release()
+	if err != nil || !good {
+		s.thr.recordFailure(email)
 		httpx.Error(w, http.StatusUnauthorized, "invalid email or password")
 		return
 	}
+	s.thr.clearFailures(email)
 	if !s.startSession(w, r, u) {
 		return
 	}
@@ -108,10 +134,10 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u db.User) bool {
 	// Replace any session the browser already holds (prevents fixation/reuse).
-	s.sess.destroy(r.Context(), w, r)
+	_ = s.sess.destroy(r.Context(), w, r)
 	err := s.sess.create(r.Context(), w, session{UserID: uuid.UUID(u.ID.Bytes).String(), Email: u.Email, Slug: u.WorkspaceSlug})
 	if err != nil {
-		s.Log.Error("session create failed", "request_id", reqID(r))
+		s.Log.Error("session create failed", "request_id", reqID(r), "err_class", errClass(err))
 		httpx.Error(w, http.StatusServiceUnavailable, "service unavailable")
 		return false
 	}
@@ -119,7 +145,11 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u db.User)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	s.sess.destroy(r.Context(), w, r)
+	if err := s.sess.destroy(r.Context(), w, r); err != nil {
+		// Cookie is cleared but the server-side session may still exist: say so.
+		httpx.Error(w, http.StatusServiceUnavailable, "service unavailable")
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

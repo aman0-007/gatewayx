@@ -22,10 +22,14 @@ type Timeouts struct {
 	ReadHeader, Read, Write, Idle time.Duration
 }
 
+// maxHeaderBytes caps request headers (net/http default is 1 MB).
+const maxHeaderBytes = 32 << 10
+
 // NewServer builds an http.Server with the gateway's timeouts applied.
 func NewServer(addr string, h http.Handler, t Timeouts) *http.Server {
 	return &http.Server{
 		Addr: addr, Handler: h,
+		MaxHeaderBytes:    maxHeaderBytes,
 		ReadHeaderTimeout: t.ReadHeader, ReadTimeout: t.Read,
 		WriteTimeout: t.Write, IdleTimeout: t.Idle,
 	}

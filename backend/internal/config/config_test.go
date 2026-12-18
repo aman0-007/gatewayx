@@ -54,3 +54,35 @@ func TestLoadDefaultsAndNewVars(t *testing.T) {
 		t.Fatal("expected duration error")
 	}
 }
+
+func TestConfigRejectsRiskySettings(t *testing.T) {
+	base := func(t *testing.T) {
+		t.Setenv("DATABASE_URL", "postgres://x")
+		t.Setenv("REDIS_URL", "redis://x")
+		t.Setenv("ENCRYPTION_KEY", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
+	}
+	for name, env := range map[string][2]string{
+		"wildcard origin":     {"ALLOWED_ORIGINS", "*"},
+		"bare host origin":    {"ALLOWED_ORIGINS", "localhost:5173"},
+		"trust everyone":      {"TRUSTED_PROXIES", "0.0.0.0/0"},
+		"allow metadata":      {"UPSTREAM_ALLOW_CIDRS", "169.254.0.0/16"},
+		"allow everything v4": {"UPSTREAM_ALLOW_CIDRS", "0.0.0.0/0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			base(t)
+			t.Setenv(env[0], env[1])
+			if _, err := Load(); err == nil {
+				t.Errorf("Load accepted %s=%s", env[0], env[1])
+			}
+		})
+	}
+	t.Run("warns on weakened settings", func(t *testing.T) {
+		base(t)
+		t.Setenv("ALLOWED_ORIGINS", "http://localhost:5173")
+		t.Setenv("COOKIE_SECURE", "false")
+		c, err := Load()
+		if err != nil || len(c.Warnings) == 0 {
+			t.Fatalf("err=%v config=%+v", err, c)
+		}
+	})
+}

@@ -86,7 +86,14 @@ func New(o Options) *Handler {
 				out.Header.Set("X-Gateway-Secret", t.secret)
 			}
 			out.Header.Set("X-Request-ID", middleware.GetRequestID(pr.In.Context()))
+			// Client-set "real IP" headers must not reach the upstream as if trusted.
+			for _, k := range []string{"X-Real-Ip", "True-Client-Ip", "X-Client-Ip"} {
+				out.Header.Del(k)
+			}
 			pr.SetXForwarded()
+			if ip, ok := shield.IPFrom(pr.In.Context()); ok && ip.IsValid() {
+				out.Header.Set("X-Forwarded-For", ip.String()) // client IP resolved with TRUSTED_PROXIES
+			}
 		},
 		ErrorHandler: h.errorHandler,
 	}
@@ -111,7 +118,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	trim := p[1:]
 	slug, after, _ := strings.Cut(trim, "/")
-	if slug == "" {
+	if !validSlug(slug) {
 		httpx.Error(w, http.StatusNotFound, "route not found")
 		return
 	}
@@ -184,9 +191,29 @@ func (h *Handler) guarded(w http.ResponseWriter, r *http.Request, route routecac
 	}
 	sr := &statusRecorder{ResponseWriter: w}
 	success := false // stays false if the proxy panics
-	defer func() { done(success) }()
+	defer func() { done(success || abortedByClient(r)) }()
 	h.rp.ServeHTTP(sr, r)
 	success = !isFailure(sr.status, t.err)
+}
+
+// abortedByClient is true when the client went away (not a route timeout), so
+// a copy error that aborted the response is not the upstream's fault.
+func abortedByClient(r *http.Request) bool {
+	return errors.Is(r.Context().Err(), context.Canceled)
+}
+
+// validSlug is a cheap shape check so junk slugs never reach Redis or PostgreSQL.
+func validSlug(s string) bool {
+	if len(s) < 3 || len(s) > 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // isFailure decides what the breaker counts: upstream 5xx, timeouts and

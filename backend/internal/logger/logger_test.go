@@ -1,14 +1,17 @@
 package logger
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 type blockedStore struct{ release chan struct{} }
@@ -105,3 +108,44 @@ func (*captureStore) TouchKeys(context.Context, []string, []time.Time) error {
 	return nil
 }
 func (*captureStore) DeleteLogsBefore(context.Context, time.Time) (int64, error) { return 0, nil }
+
+func TestSanitizePathIsSafeForPostgres(t *testing.T) {
+	long := "/" + strings.Repeat("é", maxPathLen) // multi-byte: byte cut lands mid-rune
+	for _, in := range []string{"/a\x00b", "/bad\xff\xfe", long} {
+		got := sanitizePath(in)
+		if !utf8.ValidString(got) || strings.ContainsRune(got, 0) || len(got) > maxPathLen+4 {
+			t.Fatalf("unsafe path %q from %q", got, in)
+		}
+	}
+	if sanitizePath("/ok/path") != "/ok/path" {
+		t.Fatal("clean path changed")
+	}
+}
+
+func TestMiddlewareStoresSafePathForNULRequest(t *testing.T) {
+	st := &captureStore{}
+	r := New(st, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{BatchEvery: 10 * time.Millisecond})
+	r.Start()
+	h := r.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/x/%00%ff", nil))
+	r.Close()
+	if len(st.logs) != 1 || strings.ContainsRune(st.logs[0].Path, 0) || !utf8.ValidString(st.logs[0].Path) {
+		t.Fatalf("%q", st.logs[0].Path)
+	}
+}
+
+func TestDroppedRowsAreLogged(t *testing.T) {
+	var buf bytes.Buffer
+	st := blockedStore{release: make(chan struct{})}
+	r := New(st, slog.New(slog.NewTextHandler(&buf, nil)), Options{Buffer: 1, BatchSize: 1, StatsEvery: 10 * time.Millisecond})
+	r.Start()
+	for i := 0; i < 50; i++ {
+		r.Record(Entry{})
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(st.release)
+	r.Close()
+	if !strings.Contains(buf.String(), "request log rows dropped") {
+		t.Fatalf("drops not logged: %s", buf.String())
+	}
+}

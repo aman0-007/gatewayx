@@ -33,9 +33,17 @@ type Sub struct {
 type Hub struct {
 	mu   sync.RWMutex
 	subs map[string]map[*Sub]struct{}
+	done chan struct{}
+	once sync.Once
 }
 
-func New() *Hub { return &Hub{subs: map[string]map[*Sub]struct{}{}} }
+func New() *Hub { return &Hub{subs: map[string]map[*Sub]struct{}{}, done: make(chan struct{})} }
+
+// Done is closed by Close; streams end when it fires (graceful shutdown).
+func (h *Hub) Done() <-chan struct{} { return h.done }
+
+// Close tells every stream to end. Safe to call more than once.
+func (h *Hub) Close() { h.once.Do(func() { close(h.done) }) }
 
 // Subscribe registers a subscriber for userID; false when the per-user limit is reached.
 func (h *Hub) Subscribe(userID string) (*Sub, bool) {

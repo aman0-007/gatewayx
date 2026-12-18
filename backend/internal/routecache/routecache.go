@@ -19,6 +19,7 @@ import (
 const (
 	TTL         = 60 * time.Second
 	negativeTTL = 10 * time.Second
+	dbTimeout   = 2 * time.Second
 )
 
 // Route is the cached/served form of a routes row.
@@ -93,7 +94,9 @@ func (c *Cache) Get(ctx context.Context, slug string) ([]Route, error) {
 			return routes, nil
 		}
 	}
-	rows, err := c.q.ListActiveRoutesBySlug(ctx, slug)
+	dctx, dcancel := context.WithTimeout(ctx, dbTimeout) // a stalled PostgreSQL must not hang requests
+	rows, err := c.q.ListActiveRoutesBySlug(dctx, slug)
+	dcancel()
 	if err != nil {
 		return nil, err
 	}

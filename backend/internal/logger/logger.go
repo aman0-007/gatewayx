@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -248,10 +249,15 @@ func (r *Recorder) flusher() {
 	defer r.done.Done()
 	t := time.NewTicker(r.o.StatsEvery)
 	defer t.Stop()
+	var reported int64
 	for {
 		select {
 		case <-t.C:
 			r.Flush(context.Background())
+			if d := r.dropped.Load(); d > reported { // drops must be visible, not just counted
+				r.log.Warn("request log rows dropped", "since_last", d-reported, "total", d)
+				reported = d
+			}
 		case <-r.stop:
 			r.Flush(context.Background())
 			return
@@ -402,10 +408,7 @@ func (r *Recorder) Middleware(next http.Handler) http.Handler {
 				status = http.StatusOK
 			}
 			ms := int(time.Since(start) / time.Millisecond)
-			path := req.URL.Path
-			if len(path) > maxPathLen {
-				path = path[:maxPathLen]
-			}
+			path := sanitizePath(req.URL.Path)
 			e := Entry{
 				UserID: m.UserID, RouteID: m.RouteID, APIKeyID: m.APIKeyID, PathPrefix: m.PathPrefix,
 				RequestID: middleware.GetRequestID(req.Context()), Method: req.Method, Path: path,
@@ -421,6 +424,17 @@ func (r *Recorder) Middleware(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(sw, req.WithContext(context.WithValue(req.Context(), metaKey{}, m)))
 	})
+}
+
+// sanitizePath makes a request path safe for a PostgreSQL TEXT column: no NUL
+// bytes, valid UTF-8, cut at maxPathLen on a rune boundary. Without this one
+// request for /%00 makes the whole batch insert fail (review finding H-2).
+func sanitizePath(p string) string {
+	if len(p) > maxPathLen {
+		p = p[:maxPathLen]
+	}
+	p = strings.ToValidUTF8(p, "\uFFFD")
+	return strings.ReplaceAll(p, "\x00", "")
 }
 
 func pickIP(m *Meta, r *http.Request) netip.Addr {

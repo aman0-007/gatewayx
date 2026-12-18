@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
@@ -291,8 +292,18 @@ func (s *Server) dbError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, http.StatusConflict, "a route with this path_prefix already exists")
 		return
 	}
-	s.Log.Error("database error", "request_id", reqID(r))
+	s.Log.Error("database error", "request_id", reqID(r), "err_class", errClass(err))
 	httpx.Error(w, http.StatusServiceUnavailable, "service unavailable")
+}
+
+// errClass names an error without leaking values: the PostgreSQL error code
+// when there is one, otherwise the Go type.
+func errClass(err error) string {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		return "pg:" + pe.Code
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 func def(v *int32, d int32) int32 {

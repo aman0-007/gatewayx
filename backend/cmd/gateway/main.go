@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -44,6 +45,10 @@ func main() {
 	if err != nil {
 		log.Error("config error", "err", err.Error())
 		os.Exit(1)
+	}
+
+	for _, w := range cfg.Warnings {
+		log.Warn("config warning", "detail", w)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -124,6 +129,7 @@ func main() {
 	to := httpx.Timeouts{ReadHeader: cfg.ReadHeaderTimeout, Read: cfg.ReadTimeout, Write: cfg.WriteTimeout, Idle: cfg.IdleTimeout}
 	newSrv := func(port string, h http.Handler) *http.Server { return httpx.NewServer(":"+port, h, to) }
 	srvs := []*http.Server{newSrv(cfg.ControlPlanePort, control), newSrv(cfg.DataPlanePort, data)}
+	srvs[0].RegisterOnShutdown(hub.Close) // end live-log streams so they don't hold shutdown open
 	errc := make(chan error, len(srvs))
 	for _, sv := range srvs {
 		ln, err := net.Listen("tcp", sv.Addr)
@@ -145,9 +151,15 @@ func main() {
 		defer close(shutdownDone)
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		var wg sync.WaitGroup // in parallel: a slow control plane must not eat the data plane's budget
 		for _, sv := range srvs {
-			_ = sv.Shutdown(sctx)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = sv.Shutdown(sctx)
+			}()
 		}
+		wg.Wait()
 	}()
 	err = <-errc
 	if errors.Is(err, http.ErrServerClosed) {

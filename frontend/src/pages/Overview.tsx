@@ -1,27 +1,44 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Activity, AlertTriangle, DatabaseZap, Gauge, KeyRound, Route as RouteIcon, type LucideIcon } from 'lucide-react'
 import { api, type Range } from '../api/client'
-import { Empty, ErrorBox, Spinner } from '../components/ui'
+import { Badge, Card, CardHeader, EmptyState, ErrorState, PageHeader, Skeleton, Table, Tabs, Td, Th, type Tone } from '../components/ui'
 
-const RANGES: Range[] = ['1h', '24h', '7d']
+const RANGES: { value: Range; label: string }[] = [
+  { value: '1h', label: '1h' },
+  { value: '24h', label: '24h' },
+  { value: '7d', label: '7d' },
+]
 const POLL = 10_000
 
 const SERIES = [
-  { key: 'ok_2xx', label: '2xx', color: '#16a34a' },
-  { key: 'auth_401_403', label: '401/403', color: '#d97706' },
-  { key: 'limited_429', label: '429', color: '#ea580c' },
-  { key: 'err_5xx', label: '5xx', color: '#dc2626' },
+  { key: 'ok_2xx', label: '2xx', color: 'var(--success)' },
+  { key: 'auth_401_403', label: '401/403', color: 'var(--chart-3)' },
+  { key: 'limited_429', label: '429', color: 'var(--info)' },
+  { key: 'err_5xx', label: '5xx', color: 'var(--danger)' },
 ] as const
 
 const pct = (n: number) => `${(n * 100).toFixed(n > 0 && n < 0.001 ? 2 : 1)}%`
+const axis = { fontSize: 11, fill: 'var(--fg-subtle)' }
+const tooltipStyle = {
+  contentStyle: { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, boxShadow: 'var(--shadow-md)', fontSize: 12, color: 'var(--fg)' },
+  labelStyle: { color: 'var(--fg-muted)', marginBottom: 4 },
+  itemStyle: { color: 'var(--fg)', padding: 0 },
+  cursor: { stroke: 'var(--border-strong)', fill: 'var(--surface-2)', fillOpacity: 0.6 },
+}
 
-function Card({ label, value }: { label: string; value: string }) {
+function Stat({ icon: I, label, value, tone = 'neutral', note }: { icon: LucideIcon; label: string; value: string; tone?: Tone; note?: ReactNode }) {
+  const iconCls = { neutral: 'bg-surface-2 text-muted', accent: 'bg-accent-soft text-accent-soft-fg', success: 'bg-success-soft text-success', warning: 'bg-warning-soft text-warning', danger: 'bg-danger-soft text-danger', info: 'bg-info-soft text-info' }[tone]
   return (
-    <div className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200">
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold text-slate-900">{value}</div>
-    </div>
+    <Card className="p-4">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium text-subtle">{label}</span>
+        <span className={`grid size-8 place-items-center rounded-md ${iconCls}`}><I className="size-4" aria-hidden /></span>
+      </div>
+      <div className="num mt-2 text-2xl font-semibold tracking-tight">{value}</div>
+      {note && <div className="mt-1 text-xs text-subtle">{note}</div>}
+    </Card>
   )
 }
 
@@ -31,6 +48,8 @@ function fmtTime(iso: string, range: Range) {
     ? d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit' })
     : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
+
+const ChartSkeleton = ({ h = 'h-64' }: { h?: string }) => <Skeleton className={`${h} w-full`} />
 
 export default function Overview() {
   const [range, setRange] = useState<Range>('1h')
@@ -42,119 +61,108 @@ export default function Overview() {
   const o = overview.data
   const points = traffic.data?.points ?? []
   const routes = latency.data?.routes ?? []
+  const errRate = o?.error_rate ?? 0
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-slate-900">Overview</h1>
-        <div role="group" aria-label="Time range" className="inline-flex overflow-hidden rounded-md ring-1 ring-slate-300">
-          {RANGES.map((r) => (
-            <button
-              key={r}
-              onClick={() => setRange(r)}
-              aria-pressed={range === r}
-              className={`px-3 py-1.5 text-sm font-medium ${range === r ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
-            >
-              {r}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader title="Overview" subtitle="Traffic, errors and latency across your routes." actions={<Tabs<Range> label="Time range" value={range} onChange={setRange} items={RANGES} />} />
 
       {overview.isPending ? (
-        <Spinner />
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" role="status" aria-label="Loading stats">
+          {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[104px]" />)}
+        </div>
       ) : overview.error ? (
-        <ErrorBox message={overview.error.message} onRetry={() => overview.refetch()} />
+        <ErrorState message={overview.error.message} onRetry={() => overview.refetch()} />
       ) : (
         o && (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Card label="Requests" value={o.total_requests?.toLocaleString() ?? '0'} />
-            <Card label="Error rate (5xx)" value={pct(o.error_rate ?? 0)} />
-            <Card label="Cache hit ratio" value={pct(o.cache_hit_ratio ?? 0)} />
-            <Card label="Rate limited (429)" value={(o.limited_429 ?? 0).toLocaleString()} />
-            <Card label="Active routes" value={String(o.active_routes ?? 0)} />
-            <Card label="Active keys" value={String(o.active_keys ?? 0)} />
+            <Stat icon={Activity} tone="accent" label="Requests" value={o.total_requests?.toLocaleString() ?? '0'} note={`last ${range}`} />
+            <Stat icon={AlertTriangle} tone={errRate > 0.05 ? 'danger' : errRate > 0.01 ? 'warning' : 'success'} label="Error rate (5xx)" value={pct(errRate)} note={errRate > 0.05 ? 'High' : errRate > 0.01 ? 'Elevated' : 'Healthy'} />
+            <Stat icon={DatabaseZap} tone="info" label="Cache hit ratio" value={pct(o.cache_hit_ratio ?? 0)} />
+            <Stat icon={Gauge} tone={(o.limited_429 ?? 0) > 0 ? 'warning' : 'neutral'} label="Rate limited (429)" value={(o.limited_429 ?? 0).toLocaleString()} />
+            <Stat icon={RouteIcon} label="Active routes" value={String(o.active_routes ?? 0)} />
+            <Stat icon={KeyRound} label="Active keys" value={String(o.active_keys ?? 0)} />
           </div>
         )
       )}
 
-      <section className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200">
-        <h2 className="mb-3 text-sm font-semibold text-slate-700">Traffic by status</h2>
-        {traffic.isPending ? (
-          <Spinner />
-        ) : traffic.error ? (
-          <ErrorBox message={traffic.error.message} onRetry={() => traffic.refetch()} />
-        ) : points.length === 0 ? (
-          <Empty title="No traffic in this range" hint="Send a request through the gateway and it shows up here within seconds." />
-        ) : (
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={points} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="time" tickFormatter={(v: string) => fmtTime(v, range)} fontSize={11} minTickGap={32} />
-                <YAxis allowDecimals={false} fontSize={11} />
-                <Tooltip labelFormatter={(v) => fmtTime(String(v), range)} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                {SERIES.map((s) => (
-                  <Area key={s.key} type="monotone" dataKey={s.key} name={s.label} stackId="1" stroke={s.color} fill={s.color} fillOpacity={0.6} />
-                ))}
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </section>
+      <Card>
+        <CardHeader title="Traffic by status" subtitle="Requests per interval, stacked by response class" />
+        <div className="p-4">
+          {traffic.isPending ? (
+            <ChartSkeleton />
+          ) : traffic.error ? (
+            <ErrorState message={traffic.error.message} onRetry={() => traffic.refetch()} />
+          ) : points.length === 0 ? (
+            <EmptyState icon={Activity} title="No traffic in this range" hint="Send a request through the gateway and it shows up here within seconds." />
+          ) : (
+            <div className="h-64 w-full" role="img" aria-label="Stacked area chart of requests by status class over time">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={points} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
+                  <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
+                  <XAxis dataKey="time" tickFormatter={(v: string) => fmtTime(v, range)} {...axis} minTickGap={40} tickLine={false} axisLine={{ stroke: 'var(--border)' }} />
+                  <YAxis allowDecimals={false} {...axis} tickLine={false} axisLine={false} />
+                  <Tooltip {...tooltipStyle} labelFormatter={(v) => fmtTime(String(v), range)} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: 'var(--fg-muted)' }} />
+                  {SERIES.map((s) => (
+                    <Area key={s.key} type="monotone" dataKey={s.key} name={s.label} stackId="1" stroke={s.color} strokeWidth={1.5} fill={s.color} fillOpacity={0.22} />
+                  ))}
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </Card>
 
-      <section className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200">
-        <h2 className="text-sm font-semibold text-slate-700">Latency per route <span className="font-normal text-slate-500">(estimated, from a histogram)</span></h2>
+      <Card>
+        <CardHeader title="Latency per route" subtitle="Percentiles are interpolated from a histogram" actions={<Badge tone="warning">Estimated</Badge>} />
         {latency.isPending ? (
-          <Spinner />
+          <div className="p-4"><ChartSkeleton h="h-40" /></div>
         ) : latency.error ? (
-          <ErrorBox message={latency.error.message} onRetry={() => latency.refetch()} />
+          <div className="p-4"><ErrorState message={latency.error.message} onRetry={() => latency.refetch()} /></div>
         ) : routes.length === 0 ? (
-          <div className="mt-3"><Empty title="No latency data yet" hint="Percentiles appear once a route has served traffic." /></div>
+          <div className="p-4"><EmptyState icon={Gauge} title="No latency data yet" hint="Percentiles appear once a route has served traffic." /></div>
         ) : (
           <>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[420px] text-left text-sm">
-                <thead className="text-xs text-slate-500">
-                  <tr>
-                    <th className="py-1 pr-3 font-medium">Route</th>
-                    <th className="py-1 pr-3 text-right font-medium">Requests</th>
-                    <th className="py-1 pr-3 text-right font-medium">p50 (est.)</th>
-                    <th className="py-1 pr-3 text-right font-medium">p95 (est.)</th>
-                    <th className="py-1 text-right font-medium">p99 (est.)</th>
+            <Table caption="Estimated latency percentiles per route">
+              <thead>
+                <tr>
+                  <Th>Route</Th>
+                  <Th className="text-right">Requests</Th>
+                  <Th className="text-right">p50 <span className="font-normal normal-case">(est.)</span></Th>
+                  <Th className="text-right">p95 <span className="font-normal normal-case">(est.)</span></Th>
+                  <Th className="text-right">p99 <span className="font-normal normal-case">(est.)</span></Th>
+                </tr>
+              </thead>
+              <tbody>
+                {routes.map((r) => (
+                  <tr key={r.route_id}>
+                    <Td><code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{r.path_prefix}</code></Td>
+                    <Td className="num text-right">{r.requests?.toLocaleString()}</Td>
+                    <Td className="num text-right">{r.p50_ms} ms</Td>
+                    <Td className="num text-right">{r.p95_ms} ms</Td>
+                    <Td className="num text-right">{r.p99_ms} ms</Td>
                   </tr>
-                </thead>
-                <tbody>
-                  {routes.map((r) => (
-                    <tr key={r.route_id} className="border-t border-slate-100">
-                      <td className="py-1.5 pr-3 font-mono">{r.path_prefix}</td>
-                      <td className="py-1.5 pr-3 text-right">{r.requests?.toLocaleString()}</td>
-                      <td className="py-1.5 pr-3 text-right">{r.p50_ms} ms</td>
-                      <td className="py-1.5 pr-3 text-right">{r.p95_ms} ms</td>
-                      <td className="py-1.5 text-right">{r.p99_ms} ms</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-4 h-56 w-full" aria-label="Estimated latency percentiles per route">
+                ))}
+              </tbody>
+            </Table>
+            <div className="h-56 w-full p-4" role="img" aria-label="Bar chart of estimated latency percentiles per route">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={routes} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="path_prefix" fontSize={11} />
-                  <YAxis fontSize={11} unit=" ms" />
-                  <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="p50_ms" name="p50 (est.)" fill="#6366f1" />
-                  <Bar dataKey="p95_ms" name="p95 (est.)" fill="#0ea5e9" />
-                  <Bar dataKey="p99_ms" name="p99 (est.)" fill="#0f766e" />
+                  <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
+                  <XAxis dataKey="path_prefix" {...axis} tickLine={false} axisLine={{ stroke: 'var(--border)' }} />
+                  <YAxis {...axis} unit=" ms" tickLine={false} axisLine={false} />
+                  <Tooltip {...tooltipStyle} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: 'var(--fg-muted)' }} />
+                  <Bar dataKey="p50_ms" name="p50 (est.)" fill="var(--chart-1)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="p95_ms" name="p95 (est.)" fill="var(--chart-2)" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="p99_ms" name="p99 (est.)" fill="var(--chart-3)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </>
         )}
-      </section>
+      </Card>
     </div>
   )
 }

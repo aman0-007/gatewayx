@@ -1,0 +1,206 @@
+openapi: 3.0.3
+info:
+  title: GateWayX Control Plane API
+  version: 0.3.0
+  description: |
+    Management API on :8081. Authentication is a server-side session in the `gwx_session`
+    cookie (HttpOnly, SameSite=Lax). Every state-changing request (POST/PATCH/DELETE,
+    including login and signup) must send an `Origin` header matching this host or an
+    entry of `ALLOWED_ORIGINS`; otherwise it is refused with 403.
+    The data plane (:8080) is a proxy and is not documented here.
+servers:
+  - url: http://localhost:8081
+tags:
+  - name: Auth
+  - name: Routes
+  - name: Health
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness and dependency check
+      responses:
+        "200": { description: PostgreSQL and Redis reachable, content: { text/plain: { schema: { type: string, example: ok } } } }
+        "503": { description: A dependency is unavailable }
+  /api/auth/signup:
+    post:
+      tags: [Auth]
+      summary: Create an account and start a session
+      description: Reserved slugs (api, admin, login, docs, healthz) are rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupRequest" }
+      responses:
+        "201":
+          description: Created; sets the session cookie
+          content: { application/json: { schema: { $ref: "#/components/schemas/User" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Email or workspace_slug already taken, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in and start a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: OK; sets the session cookie
+          content: { application/json: { schema: { $ref: "#/components/schemas/User" } } }
+        "401": { description: Invalid email or password, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: End the session
+      responses:
+        "204": { description: Session destroyed and cookie cleared }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Current user
+      security: [{ session: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/routes:
+    get:
+      tags: [Routes]
+      summary: List the current user's routes
+      security: [{ session: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Route" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [Routes]
+      summary: Create a route
+      description: |
+        Exposed at `/<workspace_slug><path_prefix>/...`. A random upstream secret is generated,
+        stored AES-256-GCM encrypted, and returned **once** in `upstream_secret`. The gateway sends it
+        to the upstream as `X-Gateway-Secret` (any client-supplied value is stripped).
+        `target_url` must be http(s) without credentials and must not resolve to a loopback,
+        private, link-local, multicast, unspecified or metadata address (unless the operator allowed it).
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RouteCreate" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/RouteCreated" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: path_prefix already used by this user, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/routes/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Routes]
+      summary: Get one of the current user's routes
+      security: [{ session: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Route" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Routes]
+      summary: Update a route (omitted fields keep their value)
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RouteUpdate" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Route" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: path_prefix already used by this user, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    delete:
+      tags: [Routes]
+      summary: Delete a route
+      security: [{ session: [] }]
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: gwx_session }
+  responses:
+    BadRequest: { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Unauthorized: { description: Not logged in, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Forbidden: { description: Origin not allowed, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    NotFound: { description: Route not found (or not owned by the user), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  schemas:
+    Error:
+      type: object
+      properties: { error: { type: string } }
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        workspace_slug: { type: string }
+    SignupRequest:
+      type: object
+      required: [email, password, workspace_slug]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 10, maxLength: 128 }
+        workspace_slug: { type: string, minLength: 3, maxLength: 32, pattern: "^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$" }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    RouteCreate:
+      type: object
+      required: [path_prefix, target_url]
+      properties:
+        path_prefix: { type: string, example: /funds, description: "Letters, digits, . _ ~ - ; up to 100 chars" }
+        target_url: { type: string, example: "https://api.example.com" }
+        rate_limit_rpm: { type: integer, minimum: 1, maximum: 1000000, default: 60 }
+        cache_ttl_sec: { type: integer, minimum: 0, maximum: 86400, default: 0 }
+        max_concurrent: { type: integer, minimum: 1, maximum: 10000, default: 200 }
+        timeout_ms: { type: integer, minimum: 1, maximum: 30000, default: 5000 }
+        is_active: { type: boolean, default: true }
+    RouteUpdate:
+      type: object
+      properties:
+        path_prefix: { type: string }
+        target_url: { type: string }
+        rate_limit_rpm: { type: integer, minimum: 1, maximum: 1000000 }
+        cache_ttl_sec: { type: integer, minimum: 0, maximum: 86400 }
+        max_concurrent: { type: integer, minimum: 1, maximum: 10000 }
+        timeout_ms: { type: integer, minimum: 1, maximum: 30000 }
+        is_active: { type: boolean }
+    Route:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        path_prefix: { type: string }
+        target_url: { type: string }
+        rate_limit_rpm: { type: integer }
+        cache_ttl_sec: { type: integer }
+        max_concurrent: { type: integer }
+        timeout_ms: { type: integer }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+    RouteCreated:
+      allOf:
+        - $ref: "#/components/schemas/Route"
+        - type: object
+          properties:
+            upstream_secret: { type: string, description: Shown only once. }

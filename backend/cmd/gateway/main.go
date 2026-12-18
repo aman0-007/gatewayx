@@ -1,4 +1,4 @@
-// Command gateway runs the GateWayX control plane (and, from Step 2, the data plane).
+// Command gateway runs the GateWayX control plane and data plane.
 package main
 
 import (
@@ -14,7 +14,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"gatewayx/internal/api"
 	"gatewayx/internal/config"
+	"gatewayx/internal/database/db"
+	"gatewayx/internal/middleware"
+	"gatewayx/internal/proxy"
+	"gatewayx/internal/routecache"
+	"gatewayx/internal/secrets"
 )
 
 func main() {
@@ -53,39 +59,56 @@ func main() {
 	rdb := redis.NewClient(ropts)
 	defer rdb.Close()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		pctx, cancel := context.WithTimeout(r.Context(), cfg.DepTimeout)
-		defer cancel()
-		if err := pool.Ping(pctx); err != nil {
-			http.Error(w, "postgres unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		if err := rdb.Ping(pctx).Err(); err != nil {
-			http.Error(w, "redis unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
+	box, err := secrets.New(cfg.EncryptionKey)
+	if err != nil {
+		log.Error("invalid ENCRYPTION_KEY")
+		os.Exit(1)
+	}
+	spec, err := os.ReadFile(cfg.OpenAPIPath)
+	if err != nil {
+		log.Error("cannot read OpenAPI file", "path", cfg.OpenAPIPath)
+		os.Exit(1)
+	}
 
-	srv := &http.Server{
-		Addr:              ":" + cfg.ControlPlanePort,
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
+	routes := routecache.New(rdb, db.New(pool), cfg.DepTimeout)
+	var allow []string
+	for _, p := range cfg.UpstreamAllowCIDR {
+		allow = append(allow, p.String())
+	}
+
+	control := api.New(api.Deps{
+		Pool: pool, Redis: rdb, Box: box, Routes: routes, Log: log, DepTimeout: cfg.DepTimeout,
+		SessionTTL: cfg.SessionTTL, CookieSecure: cfg.CookieSecure, AllowedOrigins: cfg.AllowedOrigins,
+		OpenAPI: spec, AllowCIDRs: allow,
+	})
+	data := middleware.RequestID(middleware.Recover(log)(proxy.New(proxy.Options{
+		Routes: routes, Box: box, AllowCIDRs: cfg.UpstreamAllowCIDR, MaxBodyBytes: cfg.MaxBodyBytes, Log: log,
+	})))
+
+	newSrv := func(port string, h http.Handler) *http.Server {
+		return &http.Server{
+			Addr: ":" + port, Handler: h,
+			ReadHeaderTimeout: cfg.ReadHeaderTimeout, ReadTimeout: cfg.ReadTimeout,
+			WriteTimeout: cfg.WriteTimeout, IdleTimeout: cfg.IdleTimeout,
+		}
+	}
+	srvs := []*http.Server{newSrv(cfg.ControlPlanePort, control), newSrv(cfg.DataPlanePort, data)}
+	errc := make(chan error, len(srvs))
+	for _, sv := range srvs {
+		go func() {
+			log.Info("listening", "addr", sv.Addr)
+			errc <- sv.ListenAndServe()
+		}()
 	}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(sctx)
+		for _, sv := range srvs {
+			_ = sv.Shutdown(sctx)
+		}
 	}()
-
-	log.Info("control plane listening", "addr", srv.Addr)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("server error", "err", err.Error())
 		os.Exit(1)
 	}

@@ -41,7 +41,9 @@ services:
         ipv4_address: 172.28.0.10
 
   gateway:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     env_file: .env
     environment:
       UPSTREAM_ALLOW_CIDRS: 172.28.0.10/32

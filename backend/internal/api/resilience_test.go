@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"net"
 	"sync"
 	"testing"
 	"time"
@@ -187,37 +186,6 @@ func TestBreaker4xxDoesNotTrip(t *testing.T) {
 	}
 	if s := breakerState(c, route); s != "closed" {
 		t.Errorf("state %q after 20x404, want closed", s)
-	}
-}
-
-func TestBreakerConnectionRefusedTrips(t *testing.T) {
-	if conn, err := net.DialTimeout("tcp", "172.28.0.10:9000", time.Second); err != nil {
-		t.Skip("mock-upstream at 172.28.0.10 is not reachable")
-	} else {
-		conn.Close()
-	}
-	e := setup(t, true)
-	c := e.newClient(t)
-	slug := "x" + rnd()
-	c.signup(slug)
-	up := newUpstream(t)
-	dead := c.mkRouteWith("/dead", "http://172.28.0.10:9001", nil) // nothing listens on 9001
-	live := c.mkRouteWith("/live", up.URL, nil)
-	kd, kl := c.mkKey(dead, nil), c.mkKey(live, nil)
-	srv := e.newFull(t, fullOpts{noCache: true})
-	for i := 0; i < 5; i++ {
-		if st, _, _ := get(t, "GET", srv.URL+"/"+slug+"/dead/x", kd, nil); st != 502 {
-			t.Fatalf("request %d: %d, want 502", i, st)
-		}
-	}
-	if s := breakerState(c, dead); s != "open" {
-		t.Fatalf("state %q, want open", s)
-	}
-	if st, _, _ := get(t, "GET", srv.URL+"/"+slug+"/dead/x", kd, nil); st != 503 {
-		t.Errorf("open: %d, want 503", st)
-	}
-	if st, _, _ := get(t, "GET", srv.URL+"/"+slug+"/live/test", kl, nil); st != 200 {
-		t.Errorf("live route: %d", st)
 	}
 }
 

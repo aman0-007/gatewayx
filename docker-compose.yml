@@ -29,17 +29,6 @@ services:
       retries: 10
     networks: [gwx]
 
-  mock-upstream:
-    build: ./mock-upstream
-    healthcheck:
-      test: ["CMD", "/mock-upstream", "healthcheck"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks:
-      gwx:
-        ipv4_address: 172.28.0.10
-
   gateway:
     build:
       context: .
@@ -54,8 +43,6 @@ services:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_healthy
-      mock-upstream:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "/gateway", "healthcheck"]

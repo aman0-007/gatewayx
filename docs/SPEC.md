@@ -307,7 +307,6 @@ gatewayx/
 ├── docker-compose.yml
 ├── Makefile                      # migrate-up, test, load-test
 ├── .env.example
-├── mock-upstream/                # Small test API
 ├── backend/
 │   ├── cmd/gateway/main.go       # Data Plane + Control Plane
 │   ├── internal/

@@ -21,6 +21,9 @@ migrate-up:
 migrate-down:
 	$(MIGRATE) down -all
 
+migrate-version:
+	$(MIGRATE) version
+
 migrate-create:
 	@test -n "$(name)" || (echo "usage: make migrate-create name=add_something"; exit 1)
 	docker run --rm --user $$(id -u):$$(id -g) -v $(MIGRATIONS_DIR):/migrations $(MIGRATE_IMAGE) create -ext sql -dir /migrations -seq -digits 6 $(name)

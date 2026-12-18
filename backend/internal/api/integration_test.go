@@ -29,6 +29,7 @@ import (
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/proxy"
 	"gatewayx/internal/ratelimit"
+	"gatewayx/internal/resilience"
 	"gatewayx/internal/routecache"
 	"gatewayx/internal/secrets"
 )
@@ -48,6 +49,7 @@ type env struct {
 	routes        *routecache.Cache
 	log           *slog.Logger
 	allow         []string
+	guards        *resilience.Registry
 	lastHeaders   http.Header
 	lastPath      string
 }
@@ -89,10 +91,12 @@ func setup(t *testing.T, allowUpstream bool) *env {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	var allow []string
 	if allowUpstream {
-		allow = []string{"127.0.0.1/32"}
+		allow = []string{"127.0.0.1/32", "172.28.0.10/32"}
 	}
+	e.guards = resilience.New(resilience.Config{MinRequests: 5, FailureRatio: 0.5, OpenFor: 400 * time.Millisecond, HalfOpenMax: 3, Window: time.Minute})
 	e.control = httptest.NewServer(api.New(api.Deps{
-		Pool: pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: time.Second,
+		Breakers: e.guards,
+		Pool:     pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: time.Second,
 		SessionTTL: time.Hour, AllowedOrigins: []string{"http://localhost:5173"}, OpenAPI: []byte("openapi: 3.0.3"),
 		AllowCIDRs: allow, Hub: e.hub,
 	}))

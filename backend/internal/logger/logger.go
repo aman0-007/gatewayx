@@ -346,6 +346,7 @@ type Meta struct {
 	UserID, RouteID, APIKeyID string
 	PathPrefix                string
 	CacheHit                  bool
+	ClientIP                  netip.Addr // set by the shield (honors TRUSTED_PROXIES); zero = use the connection IP
 }
 
 type metaKey struct{}
@@ -408,7 +409,7 @@ func (r *Recorder) Middleware(next http.Handler) http.Handler {
 			e := Entry{
 				UserID: m.UserID, RouteID: m.RouteID, APIKeyID: m.APIKeyID, PathPrefix: m.PathPrefix,
 				RequestID: middleware.GetRequestID(req.Context()), Method: req.Method, Path: path,
-				Status: status, LatencyMs: ms, CacheHit: m.CacheHit, ClientIP: clientIP(req), At: start,
+				Status: status, LatencyMs: ms, CacheHit: m.CacheHit, ClientIP: pickIP(m, req), At: start,
 			}
 			r.Record(e)
 			if m.RouteID != "" {
@@ -420,6 +421,13 @@ func (r *Recorder) Middleware(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(sw, req.WithContext(context.WithValue(req.Context(), metaKey{}, m)))
 	})
+}
+
+func pickIP(m *Meta, r *http.Request) netip.Addr {
+	if m.ClientIP.IsValid() {
+		return m.ClientIP
+	}
+	return clientIP(r)
 }
 
 func clientIP(r *http.Request) netip.Addr {

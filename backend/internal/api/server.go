@@ -23,7 +23,13 @@ import (
 	"gatewayx/internal/secrets"
 )
 
+// BreakerStates reports a route's circuit breaker state.
+type BreakerStates interface {
+	State(routeID string) string
+}
+
 type Deps struct {
+	Breakers       BreakerStates // nil reports every route as closed
 	Pool           *pgxpool.Pool
 	Redis          *redis.Client
 	Box            *secrets.Box

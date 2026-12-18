@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,16 +16,20 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"gatewayx/internal/api"
+	"gatewayx/internal/cache"
 	"gatewayx/internal/config"
 	"gatewayx/internal/database/db"
+	"gatewayx/internal/httpx"
 	"gatewayx/internal/keycache"
 	"gatewayx/internal/logger"
 	"gatewayx/internal/logstream"
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/proxy"
 	"gatewayx/internal/ratelimit"
+	"gatewayx/internal/resilience"
 	"gatewayx/internal/routecache"
 	"gatewayx/internal/secrets"
+	"gatewayx/internal/shield"
 )
 
 func main() {
@@ -91,30 +96,47 @@ func main() {
 		allow = append(allow, p.String())
 	}
 
+	guards := resilience.New(resilience.Config{
+		MinRequests: cfg.BreakerMinRequests, FailureRatio: cfg.BreakerFailureRatio, OpenFor: cfg.BreakerOpenFor,
+		HalfOpenMax: cfg.BreakerHalfOpenMax, Window: cfg.BreakerWindow,
+	})
+	sh := shield.New(shield.Config{
+		MaxConnsPerIP: cfg.ShieldMaxConns, BurstLimit: cfg.ShieldBurstLimit, BurstWindow: cfg.ShieldBurstWin,
+		BanDuration: cfg.ShieldBanFor, AuthFailLimit: cfg.ShieldAuthFails, AuthFailWindow: cfg.ShieldAuthWindow,
+		TrustedProxies: cfg.TrustedProxies, Allowlist: cfg.ShieldAllowlist,
+	}, log)
+	sh.Start(ctx)
+
 	control := api.New(api.Deps{
-		Pool: pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: cfg.DepTimeout,
+		Breakers: guards,
+		Pool:     pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: cfg.DepTimeout,
 		SessionTTL: cfg.SessionTTL, CookieSecure: cfg.CookieSecure, AllowedOrigins: cfg.AllowedOrigins,
 		OpenAPI: spec, AllowCIDRs: allow, Hub: hub,
 	})
-	// Order: request ID, then logging (outside auth, so every outcome is recorded), then recover.
-	data := middleware.RequestID(rec.Middleware(middleware.Recover(log)(proxy.New(proxy.Options{
+	// Order: request ID, then logging (outside everything below, so every outcome is recorded),
+	// then recover, then the shield, then the proxy (route, auth, limiter, cache, bulkhead, breaker).
+	data := middleware.RequestID(rec.Middleware(middleware.Recover(log)(sh.Middleware(proxy.New(proxy.Options{
 		Routes: routes, Keys: keys, Limiter: ratelimit.New(rdb, cfg.RedisTimeout),
 		Box: box, AllowCIDRs: cfg.UpstreamAllowCIDR, MaxBodyBytes: cfg.MaxBodyBytes, Log: log,
-	}))))
+		Cache: cache.New(rdb, cfg.RedisTimeout, cfg.CacheMaxBodyBytes), Guards: guards, Shield: sh,
+	})))))
 
-	newSrv := func(port string, h http.Handler) *http.Server {
-		return &http.Server{
-			Addr: ":" + port, Handler: h,
-			ReadHeaderTimeout: cfg.ReadHeaderTimeout, ReadTimeout: cfg.ReadTimeout,
-			WriteTimeout: cfg.WriteTimeout, IdleTimeout: cfg.IdleTimeout,
-		}
-	}
+	to := httpx.Timeouts{ReadHeader: cfg.ReadHeaderTimeout, Read: cfg.ReadTimeout, Write: cfg.WriteTimeout, Idle: cfg.IdleTimeout}
+	newSrv := func(port string, h http.Handler) *http.Server { return httpx.NewServer(":"+port, h, to) }
 	srvs := []*http.Server{newSrv(cfg.ControlPlanePort, control), newSrv(cfg.DataPlanePort, data)}
 	errc := make(chan error, len(srvs))
 	for _, sv := range srvs {
+		ln, err := net.Listen("tcp", sv.Addr)
+		if err != nil {
+			log.Error("cannot listen", "addr", sv.Addr)
+			os.Exit(1)
+		}
+		if sv.Addr == ":"+cfg.DataPlanePort {
+			ln = sh.Listener(ln) // per-IP connection cap on the data plane only
+		}
 		go func() {
 			log.Info("listening", "addr", sv.Addr)
-			errc <- sv.ListenAndServe()
+			errc <- sv.Serve(ln)
 		}()
 	}
 	shutdownDone := make(chan struct{})

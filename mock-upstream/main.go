@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
+	"sync/atomic"
 	"time"
 )
+
+var testHits atomic.Int64
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -31,6 +35,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /test", func(w http.ResponseWriter, r *http.Request) {
+		testHits.Add(1)
 		writeJSON(w, http.StatusOK, map[string]any{"message": "hello from mock upstream", "time": time.Now().UTC()})
 	})
 	mux.HandleFunc("GET /slow", func(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +47,35 @@ func main() {
 	})
 	mux.HandleFunc("GET /error", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "mock upstream failure"})
+	})
+	// Cache test helpers.
+	mux.HandleFunc("GET /counter", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"test_hits": testHits.Load()})
+	})
+	mux.HandleFunc("POST /counter/reset", func(w http.ResponseWriter, r *http.Request) {
+		testHits.Store(0)
+		writeJSON(w, http.StatusOK, map[string]any{"test_hits": 0})
+	})
+	mux.HandleFunc("GET /private", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, max-age=60")
+		writeJSON(w, http.StatusOK, map[string]any{"message": "private data"})
+	})
+	mux.HandleFunc("GET /cookie", func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "session", Value: "mock", Path: "/"})
+		writeJSON(w, http.StatusOK, map[string]any{"message": "cookie set"})
+	})
+	mux.HandleFunc("GET /big", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(strings.Repeat("x", 2<<20)))
+	})
+	mux.HandleFunc("GET /etag", func(w http.ResponseWriter, r *http.Request) {
+		const etag = `"mock-v1"`
+		w.Header().Set("ETag", etag)
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"message": "etag resource"})
 	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})

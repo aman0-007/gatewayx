@@ -880,6 +880,11 @@ export interface components {
             is_active?: boolean;
             /** Format: date-time */
             created_at?: string;
+            /**
+             * @description Circuit breaker state of this route (per gateway process; resets when the route is edited).
+             * @enum {string}
+             */
+            breaker_state?: "closed" | "open" | "half-open";
         };
         RouteCreated: components["schemas"]["Route"] & {
             /** @description Shown only once. */

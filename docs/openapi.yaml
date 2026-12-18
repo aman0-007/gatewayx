@@ -321,6 +321,10 @@ components:
         timeout_ms: { type: integer }
         is_active: { type: boolean }
         created_at: { type: string, format: date-time }
+        breaker_state:
+          type: string
+          enum: [closed, open, half-open]
+          description: Circuit breaker state of this route (per gateway process; resets when the route is edited).
     RouteCreated:
       allOf:
         - $ref: "#/components/schemas/Route"

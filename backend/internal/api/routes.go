@@ -36,12 +36,19 @@ type routeResp struct {
 	TimeoutMs      int32     `json:"timeout_ms"`
 	IsActive       bool      `json:"is_active"`
 	CreatedAt      time.Time `json:"created_at"`
+	BreakerState   string    `json:"breaker_state"`             // closed, open or half-open
 	UpstreamSecret string    `json:"upstream_secret,omitempty"` // only on create
 }
 
-func toRouteResp(r db.Route) routeResp {
+func (s *Server) toRouteResp(r db.Route) routeResp {
+	id := uuid.UUID(r.ID.Bytes).String()
+	state := "closed"
+	if s.Breakers != nil {
+		state = s.Breakers.State(id)
+	}
 	return routeResp{
-		ID: uuid.UUID(r.ID.Bytes).String(), PathPrefix: r.PathPrefix, TargetURL: r.TargetUrl,
+		BreakerState: state,
+		ID:           id, PathPrefix: r.PathPrefix, TargetURL: r.TargetUrl,
 		RateLimitRPM: r.RateLimitRpm, CacheTTLSec: r.CacheTtlSec, MaxConcurrent: r.MaxConcurrent,
 		TimeoutMs: r.TimeoutMs, IsActive: r.IsActive, CreatedAt: r.CreatedAt.Time,
 	}
@@ -142,7 +149,7 @@ func (s *Server) listRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]routeResp, 0, len(rows))
 	for _, x := range rows {
-		out = append(out, toRouteResp(x))
+		out = append(out, s.toRouteResp(x))
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }
@@ -182,7 +189,7 @@ func (s *Server) createRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.refreshCache(r, sessionFrom(r).Slug)
-	resp := toRouteResp(row)
+	resp := s.toRouteResp(row)
 	resp.UpstreamSecret = secret // shown once; only the encrypted form is stored
 	httpx.JSON(w, http.StatusCreated, resp)
 }
@@ -192,7 +199,7 @@ func (s *Server) getRoute(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, toRouteResp(row))
+	httpx.JSON(w, http.StatusOK, s.toRouteResp(row))
 }
 
 func (s *Server) updateRoute(w http.ResponseWriter, r *http.Request) {
@@ -231,7 +238,7 @@ func (s *Server) updateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.refreshCache(r, sessionFrom(r).Slug)
-	httpx.JSON(w, http.StatusOK, toRouteResp(row))
+	httpx.JSON(w, http.StatusOK, s.toRouteResp(row))
 }
 
 func (s *Server) deleteRoute(w http.ResponseWriter, r *http.Request) {

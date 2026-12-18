@@ -31,6 +31,23 @@ type Config struct {
 	LogBuffer    int           // request log channel capacity
 	LogBatchSize int           // rows per request_logs insert
 
+	CacheMaxBodyBytes int64
+
+	BreakerMinRequests  uint32
+	BreakerFailureRatio float64
+	BreakerOpenFor      time.Duration
+	BreakerHalfOpenMax  uint32
+	BreakerWindow       time.Duration
+
+	TrustedProxies   []netip.Prefix
+	ShieldAllowlist  []netip.Prefix
+	ShieldMaxConns   int
+	ShieldBurstLimit int
+	ShieldBurstWin   time.Duration
+	ShieldBanFor     time.Duration
+	ShieldAuthFails  int
+	ShieldAuthWindow time.Duration
+
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
@@ -127,7 +144,99 @@ func Load() (*Config, error) {
 		}
 		c.UpstreamAllowCIDR = append(c.UpstreamAllowCIDR, p)
 	}
+
+	if c.CacheMaxBodyBytes, err = posInt64("CACHE_MAX_BODY_BYTES", "1048576"); err != nil {
+		return nil, err
+	}
+	n, err := posInt("BREAKER_MIN_REQUESTS", "5")
+	if err != nil {
+		return nil, err
+	}
+	c.BreakerMinRequests = uint32(n)
+	if n, err = posInt("BREAKER_HALF_OPEN_REQUESTS", "3"); err != nil {
+		return nil, err
+	}
+	c.BreakerHalfOpenMax = uint32(n)
+	c.BreakerFailureRatio, err = strconv.ParseFloat(getenv("BREAKER_FAILURE_RATIO", "0.5"), 64)
+	if err != nil || c.BreakerFailureRatio <= 0 || c.BreakerFailureRatio > 1 {
+		return nil, fmt.Errorf("BREAKER_FAILURE_RATIO must be a number in (0, 1]")
+	}
+	if c.BreakerOpenFor, err = posDur("BREAKER_OPEN_DURATION", "30s"); err != nil {
+		return nil, err
+	}
+	if c.BreakerWindow, err = posDur("BREAKER_WINDOW", "60s"); err != nil {
+		return nil, err
+	}
+
+	// Shield. A limit of 0 disables that check.
+	if c.ShieldMaxConns, err = nonNegInt("SHIELD_MAX_CONNS_PER_IP", "200"); err != nil {
+		return nil, err
+	}
+	if c.ShieldBurstLimit, err = nonNegInt("SHIELD_BURST_LIMIT", "500"); err != nil {
+		return nil, err
+	}
+	if c.ShieldAuthFails, err = nonNegInt("SHIELD_AUTH_FAIL_LIMIT", "30"); err != nil {
+		return nil, err
+	}
+	if c.ShieldBurstWin, err = posDur("SHIELD_BURST_WINDOW", "10s"); err != nil {
+		return nil, err
+	}
+	if c.ShieldBanFor, err = posDur("SHIELD_BAN_DURATION", "60s"); err != nil {
+		return nil, err
+	}
+	if c.ShieldAuthWindow, err = posDur("SHIELD_AUTH_FAIL_WINDOW", "60s"); err != nil {
+		return nil, err
+	}
+	if c.TrustedProxies, err = prefixes("TRUSTED_PROXIES"); err != nil {
+		return nil, err
+	}
+	if c.ShieldAllowlist, err = prefixes("SHIELD_ALLOWLIST_CIDRS"); err != nil {
+		return nil, err
+	}
 	return c, nil
+}
+
+// prefixes parses a comma-separated list of CIDRs or bare IPs.
+func prefixes(name string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, s := range strings.Split(os.Getenv(name), ",") {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(s); err == nil {
+			out = append(out, p.Masked())
+		} else if a, err := netip.ParseAddr(s); err == nil {
+			out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+		} else {
+			return nil, fmt.Errorf("%s: invalid CIDR or IP %q", name, s)
+		}
+	}
+	return out, nil
+}
+
+func posInt64(name, def string) (int64, error) {
+	n, err := strconv.ParseInt(getenv(name, def), 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%s must be a positive integer", name)
+	}
+	return n, nil
+}
+
+func nonNegInt(name, def string) (int, error) {
+	n, err := strconv.Atoi(getenv(name, def))
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("%s must be a non-negative integer", name)
+	}
+	return n, nil
+}
+
+// posDur parses a Go duration such as "30s" or "5m".
+func posDur(name, def string) (time.Duration, error) {
+	d, err := time.ParseDuration(getenv(name, def))
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s must be a positive duration such as 30s", name)
+	}
+	return d, nil
 }
 
 func posInt(name, def string) (int, error) {

@@ -13,11 +13,14 @@ import (
 	"strings"
 	"time"
 
+	"gatewayx/internal/cache"
 	"gatewayx/internal/httpx"
 	"gatewayx/internal/logger"
 	"gatewayx/internal/middleware"
+	"gatewayx/internal/resilience"
 	"gatewayx/internal/routecache"
 	"gatewayx/internal/secrets"
+	"gatewayx/internal/shield"
 	"gatewayx/internal/ssrf"
 )
 
@@ -34,6 +37,9 @@ type Options struct {
 	AllowCIDRs   []netip.Prefix
 	MaxBodyBytes int64
 	Log          *slog.Logger
+	Cache        *cache.Cache         // nil disables the response cache
+	Guards       *resilience.Registry // bulkheads and breakers; nil uses defaults
+	Shield       *shield.Shield       // nil disables failed-auth and key-block tracking
 	// Transport overrides the SSRF-safe transport (tests only).
 	Transport http.RoundTripper
 }
@@ -42,6 +48,7 @@ type target struct {
 	url    *url.URL
 	rest   string
 	secret string
+	err    error // set by the error handler; read by the circuit breaker
 }
 
 type ctxKey struct{}
@@ -54,6 +61,9 @@ type Handler struct {
 const maxRouteTimeout = 30 * time.Second
 
 func New(o Options) *Handler {
+	if o.Guards == nil {
+		o.Guards = resilience.New(resilience.Config{})
+	}
 	h := &Handler{opts: o}
 	var rt http.RoundTripper = o.Transport
 	if rt == nil {
@@ -119,6 +129,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !h.authorize(w, r, route, logger.MetaFrom(r.Context())) {
 		return
 	}
+	if r.ContentLength > h.opts.MaxBodyBytes {
+		// Declared size is already over the cap: refuse without contacting the upstream.
+		httpx.Error(w, http.StatusRequestEntityTooLarge, "request body too large")
+		return
+	}
 	u, err := url.Parse(route.TargetURL)
 	if err != nil {
 		httpx.Error(w, http.StatusBadGateway, "bad upstream")
@@ -142,12 +157,83 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	r = r.WithContext(ctx)
 	r.Body = http.MaxBytesReader(w, r.Body, h.opts.MaxBodyBytes)
-	h.rp.ServeHTTP(w, r)
+	meta := logger.MetaFrom(r.Context())
+	serve := func(w http.ResponseWriter, r *http.Request) { h.guarded(w, r, route, t) }
+	if h.opts.Cache == nil {
+		serve(w, r)
+		return
+	}
+	h.opts.Cache.Serve(w, r, route, func() { meta.CacheHit = true }, serve)
 }
+
+// guarded applies the per-route bulkhead and circuit breaker around the
+// upstream call. Rejected requests never reach the upstream.
+func (h *Handler) guarded(w http.ResponseWriter, r *http.Request, route routecache.Route, t *target) {
+	g := h.opts.Guards.For(route.ID, cache.Version(route), int(route.MaxConcurrent))
+	release, ok := g.Acquire()
+	if !ok {
+		w.Header().Set("Retry-After", "1")
+		httpx.Error(w, http.StatusServiceUnavailable, "route is at capacity")
+		return
+	}
+	defer release()
+	done, ok := g.Allow()
+	if !ok {
+		httpx.Error(w, http.StatusServiceUnavailable, "upstream circuit open")
+		return
+	}
+	sr := &statusRecorder{ResponseWriter: w}
+	success := false // stays false if the proxy panics
+	defer func() { done(success) }()
+	h.rp.ServeHTTP(sr, r)
+	success = !isFailure(sr.status, t.err)
+}
+
+// isFailure decides what the breaker counts: upstream 5xx, timeouts and
+// connection errors. 4xx, client cancellations and oversized request bodies
+// are not the upstream's fault.
+func isFailure(status int, err error) bool {
+	if err != nil {
+		var mbe *http.MaxBytesError
+		return !errors.Is(err, context.Canceled) && !errors.As(err, &mbe)
+	}
+	return status >= 500
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusRecorder) WriteHeader(c int) {
+	if w.status == 0 && (c >= 200 || c == http.StatusSwitchingProtocols) {
+		w.status = c
+	}
+	w.ResponseWriter.WriteHeader(c)
+}
+
+func (w *statusRecorder) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *statusRecorder) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the real writer.
+func (w *statusRecorder) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (h *Handler) errorHandler(w http.ResponseWriter, r *http.Request, err error) {
 	var mbe *http.MaxBytesError
 	var ne net.Error
+	if t, ok := r.Context().Value(ctxKey{}).(*target); ok {
+		t.err = err
+	}
 	switch {
 	case errors.As(err, &mbe):
 		httpx.Error(w, http.StatusRequestEntityTooLarge, "request body too large")

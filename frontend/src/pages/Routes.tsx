@@ -100,6 +100,11 @@ function RouteForm({ route, onClose, onSecret }: { route?: Route; onClose: () =>
   )
 }
 
+function BreakerBadge({ state }: { state?: 'closed' | 'open' | 'half-open' }) {
+  const tone = state === 'open' ? 'red' : state === 'half-open' ? 'amber' : 'green'
+  return <Badge tone={tone}>{state ?? 'closed'}</Badge>
+}
+
 export default function RoutesPage() {
   const qc = useQueryClient()
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
@@ -160,7 +165,7 @@ export default function RoutesPage() {
                   <div><dt className="text-xs text-slate-500">Cache TTL</dt><dd>{r.cache_ttl_sec ? `${r.cache_ttl_sec}s` : 'Off'}</dd></div>
                   <div><dt className="text-xs text-slate-500">Max concurrent</dt><dd>{r.max_concurrent}</dd></div>
                   <div><dt className="text-xs text-slate-500">Timeout</dt><dd>{r.timeout_ms} ms</dd></div>
-                  <div><dt className="text-xs text-slate-500">Circuit breaker</dt><dd className="text-slate-400">n/a</dd></div>
+                  <div><dt className="text-xs text-slate-500">Circuit breaker</dt><dd><BreakerBadge state={r.breaker_state} /></dd></div>
                 </dl>
                 <div className="mt-3 flex items-center gap-2">
                   <code className="min-w-0 flex-1 break-all rounded bg-slate-100 px-2 py-1 text-xs">{url}</code>

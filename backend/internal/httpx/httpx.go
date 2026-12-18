@@ -4,6 +4,7 @@ package httpx
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 )
 
 func JSON(w http.ResponseWriter, status int, v any) {
@@ -14,4 +15,18 @@ func JSON(w http.ResponseWriter, status int, v any) {
 
 func Error(w http.ResponseWriter, status int, msg string) {
 	JSON(w, status, map[string]string{"error": msg})
+}
+
+// Timeouts are the HTTP server timeouts (slowloris and slow-body protection).
+type Timeouts struct {
+	ReadHeader, Read, Write, Idle time.Duration
+}
+
+// NewServer builds an http.Server with the gateway's timeouts applied.
+func NewServer(addr string, h http.Handler, t Timeouts) *http.Server {
+	return &http.Server{
+		Addr: addr, Handler: h,
+		ReadHeaderTimeout: t.ReadHeader, ReadTimeout: t.Read,
+		WriteTimeout: t.Write, IdleTimeout: t.Idle,
+	}
 }

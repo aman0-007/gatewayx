@@ -12,6 +12,7 @@ import (
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/ratelimit"
 	"gatewayx/internal/routecache"
+	"gatewayx/internal/shield"
 )
 
 // KeySource resolves a key hash (Redis, then PostgreSQL).
@@ -30,10 +31,19 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, route routec
 	meta.UserID, meta.RouteID, meta.PathPrefix = route.UserID, route.ID, route.PathPrefix
 	raw := r.Header.Get("X-API-Key")
 	if raw == "" {
+		h.authFailed(r)
 		httpx.Error(w, http.StatusUnauthorized, "invalid or missing API key")
 		return false
 	}
 	hash := keycache.Hash(raw)
+	// A key that was rate limited stays blocked in memory until its
+	// Retry-After time, without asking Redis again.
+	if wait, blocked := h.opts.Shield.KeyBlocked(route.ID, hash); blocked {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("Retry-After", shield.RetrySecs(wait))
+		httpx.Error(w, http.StatusTooManyRequests, "rate limit exceeded")
+		return false
+	}
 	e, err := h.opts.Keys.Get(r.Context(), hash)
 	if err != nil {
 		// Redis had no answer and PostgreSQL failed: fail closed.
@@ -42,6 +52,7 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, route routec
 		return false
 	}
 	if !e.Found || e.Revoked {
+		h.authFailed(r)
 		httpx.Error(w, http.StatusUnauthorized, "invalid or missing API key")
 		return false
 	}
@@ -63,8 +74,16 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, route routec
 			secs = 1
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		h.opts.Shield.BlockKey(route.ID, hash, res.RetryAfter)
 		httpx.Error(w, http.StatusTooManyRequests, "rate limit exceeded")
 		return false
 	}
 	return true
+}
+
+// authFailed feeds the per-IP failed-auth limit.
+func (h *Handler) authFailed(r *http.Request) {
+	if ip, ok := shield.IPFrom(r.Context()); ok {
+		h.opts.Shield.AuthFailed(ip)
+	}
 }

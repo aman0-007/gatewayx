@@ -176,9 +176,90 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: Key not found (or not owned by the user), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/stats/overview:
+    get:
+      tags: [Stats]
+      summary: Totals for the current user's routes over a range
+      description: Error rate is 5xx / total. Cache hit ratio is cache hits / total.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Range" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StatsOverview" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/stats/traffic:
+    get:
+      tags: [Stats]
+      summary: Request counts over time, by status class
+      description: Buckets are 1 minute for 1h, 15 minutes for 24h and 1 hour for 7d. Empty buckets are omitted.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Range" }
+        - { name: route_id, in: query, required: false, schema: { type: string, format: uuid }, description: Limit to one of the user's routes. }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StatsTraffic" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/stats/latency:
+    get:
+      tags: [Stats]
+      summary: Estimated p50, p95 and p99 latency per route
+      description: Estimated from a fixed-bucket histogram with linear interpolation inside the bucket. Values above the last bound are reported as that bound.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Range" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StatsLatency" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/stats/top-limited-ips:
+    get:
+      tags: [Stats]
+      summary: Top 10 client IPs that received 429 responses
+      description: Computed from request logs, which are sampled under load.
+      security: [{ session: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Range" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TopLimitedIPs" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/logs/recent:
+    get:
+      tags: [Logs]
+      summary: The current user's latest request log rows
+      description: Newest first. Paths never include query strings.
+      security: [{ session: [] }]
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { logs: { type: array, items: { $ref: "#/components/schemas/LogEvent" } } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/logs/stream:
+    get:
+      tags: [Logs]
+      summary: Live request feed (Server-Sent Events)
+      description: |
+        Uses the same session cookie. Each request through one of the user's routes is sent as an
+        `event: log` whose `data` is a JSON `LogEvent`. A `: ping` comment is sent every 15 seconds.
+        Slow clients may miss events. At most 5 concurrent streams per user.
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: { type: string, description: "SSE frames; each `data:` line is a LogEvent JSON object." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { description: Too many open streams, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: gwx_session }
+  parameters:
+    Range: { name: range, in: query, required: false, schema: { type: string, enum: ["1h", "24h", "7d"], default: "1h" } }
   responses:
     BadRequest: { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     Unauthorized: { description: Not logged in, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -269,3 +350,65 @@ components:
         - type: object
           properties:
             key: { type: string, description: The raw key. Shown only once. }
+    StatsOverview:
+      type: object
+      properties:
+        range: { type: string }
+        total_requests: { type: integer, format: int64 }
+        error_rate: { type: number, description: 5xx / total, 0 when there is no traffic. }
+        cache_hit_ratio: { type: number }
+        limited_429: { type: integer, format: int64 }
+        active_routes: { type: integer, format: int64 }
+        active_keys: { type: integer, format: int64 }
+    TrafficPoint:
+      type: object
+      properties:
+        time: { type: string, format: date-time }
+        ok_2xx: { type: integer, format: int64 }
+        auth_401_403: { type: integer, format: int64 }
+        limited_429: { type: integer, format: int64 }
+        err_5xx: { type: integer, format: int64 }
+    StatsTraffic:
+      type: object
+      properties:
+        range: { type: string }
+        step_seconds: { type: integer }
+        points: { type: array, items: { $ref: "#/components/schemas/TrafficPoint" } }
+    RouteLatency:
+      type: object
+      properties:
+        route_id: { type: string, format: uuid }
+        path_prefix: { type: string }
+        requests: { type: integer, format: int64 }
+        p50_ms: { type: number }
+        p95_ms: { type: number }
+        p99_ms: { type: number }
+    StatsLatency:
+      type: object
+      properties:
+        range: { type: string }
+        estimated: { type: boolean, description: Always true; percentiles are histogram estimates. }
+        routes: { type: array, items: { $ref: "#/components/schemas/RouteLatency" } }
+    TopLimitedIPs:
+      type: object
+      properties:
+        range: { type: string }
+        ips:
+          type: array
+          items:
+            type: object
+            properties:
+              ip: { type: string }
+              count: { type: integer, format: int64 }
+    LogEvent:
+      type: object
+      properties:
+        time: { type: string, format: date-time }
+        method: { type: string }
+        path: { type: string, description: No query string. }
+        status: { type: integer }
+        latency_ms: { type: integer }
+        cache_hit: { type: boolean }
+        client_ip: { type: string }
+        path_prefix: { type: string, description: Matched route prefix; empty if the route was since deleted. }
+        request_id: { type: string }

@@ -17,6 +17,7 @@ import (
 	"gatewayx/internal/database/db"
 	"gatewayx/internal/httpx"
 	"gatewayx/internal/keycache"
+	"gatewayx/internal/logstream"
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/routecache"
 	"gatewayx/internal/secrets"
@@ -38,6 +39,7 @@ type Deps struct {
 	LookupIP func(ctx context.Context, host string) ([]net.IP, error)
 	// AllowCIDRs mirrors UPSTREAM_ALLOW_CIDRS for create-time target validation.
 	AllowCIDRs []string
+	Hub        *logstream.Hub // live log fan-out; nil disables /api/logs/stream
 }
 
 type Server struct {
@@ -83,6 +85,18 @@ func New(d Deps) http.Handler {
 			r.Post("/{id}/keys", s.createKey)
 		})
 		r.With(s.requireSession).Delete("/api/keys/{id}", s.revokeKey)
+		r.Route("/api/stats", func(r chi.Router) {
+			r.Use(s.requireSession)
+			r.Get("/overview", s.statsOverview)
+			r.Get("/traffic", s.statsTraffic)
+			r.Get("/latency", s.statsLatency)
+			r.Get("/top-limited-ips", s.statsTopLimitedIPs)
+		})
+		r.Route("/api/logs", func(r chi.Router) {
+			r.Use(s.requireSession)
+			r.Get("/recent", s.recentLogs)
+			r.Get("/stream", s.logStream)
+		})
 	})
 	return r
 }

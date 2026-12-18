@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"gatewayx/internal/logstream"
 	"gatewayx/internal/middleware"
 )
 
@@ -36,6 +37,7 @@ const (
 type Entry struct {
 	UserID, RouteID, APIKeyID string
 	RequestID, Method, Path   string
+	PathPrefix                string // live stream only; not persisted
 	Status, LatencyMs         int
 	CacheHit                  bool
 	ClientIP                  netip.Addr // zero = NULL
@@ -61,10 +63,11 @@ type Store interface {
 }
 
 type Options struct {
-	Buffer     int           // channel capacity (default 10000)
-	BatchSize  int           // max rows per insert (default 200)
-	BatchEvery time.Duration // max wait before a partial batch is written (default 500ms)
-	StatsEvery time.Duration // counter / last_used_at flush period (default 10s)
+	Buffer     int            // channel capacity (default 10000)
+	BatchSize  int            // max rows per insert (default 200)
+	BatchEvery time.Duration  // max wait before a partial batch is written (default 500ms)
+	StatsEvery time.Duration  // counter / last_used_at flush period (default 10s)
+	Hub        *logstream.Hub // optional live-log fan-out (non-blocking)
 }
 
 type statKey struct {
@@ -178,6 +181,21 @@ func bucketFor(ms int) int {
 	return len(LatencyBoundsMs)
 }
 
+// publish hands the entry to live-log subscribers; it never blocks.
+func (r *Recorder) publish(e Entry) {
+	if r.o.Hub == nil || e.UserID == "" {
+		return
+	}
+	ip := ""
+	if e.ClientIP.IsValid() {
+		ip = e.ClientIP.String()
+	}
+	r.o.Hub.Publish(e.UserID, logstream.Event{
+		Time: e.At, Method: e.Method, Path: e.Path, Status: e.Status, LatencyMs: e.LatencyMs,
+		CacheHit: e.CacheHit, ClientIP: ip, PathPrefix: e.PathPrefix, RequestID: e.RequestID,
+	})
+}
+
 func (r *Recorder) writer() {
 	defer r.done.Done()
 	batch := make([]Entry, 0, r.o.BatchSize)
@@ -201,6 +219,7 @@ func (r *Recorder) writer() {
 	for {
 		select {
 		case e := <-r.ch:
+			r.publish(e)
 			batch = append(batch, e)
 			if len(batch) >= r.o.BatchSize {
 				flush()
@@ -211,6 +230,7 @@ func (r *Recorder) writer() {
 			for {
 				select {
 				case e := <-r.ch:
+					r.publish(e)
 					batch = append(batch, e)
 					if len(batch) >= r.o.BatchSize {
 						flush()
@@ -324,6 +344,7 @@ func (r *Recorder) retention() {
 // wrapper can record every outcome, including requests that never matched.
 type Meta struct {
 	UserID, RouteID, APIKeyID string
+	PathPrefix                string
 	CacheHit                  bool
 }
 
@@ -385,7 +406,7 @@ func (r *Recorder) Middleware(next http.Handler) http.Handler {
 				path = path[:maxPathLen]
 			}
 			e := Entry{
-				UserID: m.UserID, RouteID: m.RouteID, APIKeyID: m.APIKeyID,
+				UserID: m.UserID, RouteID: m.RouteID, APIKeyID: m.APIKeyID, PathPrefix: m.PathPrefix,
 				RequestID: middleware.GetRequestID(req.Context()), Method: req.Method, Path: path,
 				Status: status, LatencyMs: ms, CacheHit: m.CacheHit, ClientIP: clientIP(req), At: start,
 			}

@@ -544,6 +544,277 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Totals for the current user's routes over a range
+         * @description Error rate is 5xx / total. Cache hit ratio is cache hits / total.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    range?: components["parameters"]["Range"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StatsOverview"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/traffic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Request counts over time, by status class
+         * @description Buckets are 1 minute for 1h, 15 minutes for 24h and 1 hour for 7d. Empty buckets are omitted.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    range?: components["parameters"]["Range"];
+                    /** @description Limit to one of the user's routes. */
+                    route_id?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StatsTraffic"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/latency": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Estimated p50, p95 and p99 latency per route
+         * @description Estimated from a fixed-bucket histogram with linear interpolation inside the bucket. Values above the last bound are reported as that bound.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    range?: components["parameters"]["Range"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StatsLatency"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/top-limited-ips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Top 10 client IPs that received 429 responses
+         * @description Computed from request logs, which are sampled under load.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    range?: components["parameters"]["Range"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TopLimitedIPs"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/logs/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current user's latest request log rows
+         * @description Newest first. Paths never include query strings.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            logs?: components["schemas"]["LogEvent"][];
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live request feed (Server-Sent Events)
+         * @description Uses the same session cookie. Each request through one of the user's routes is sent as an
+         *     `event: log` whose `data` is a JSON `LogEvent`. A `: ping` comment is sent every 15 seconds.
+         *     Slow clients may miss events. At most 5 concurrent streams per user.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Event stream */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description Too many open streams */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -641,6 +912,75 @@ export interface components {
             /** @description The raw key. Shown only once. */
             key?: string;
         };
+        StatsOverview: {
+            range?: string;
+            /** Format: int64 */
+            total_requests?: number;
+            /** @description 5xx / total */
+            error_rate?: number;
+            cache_hit_ratio?: number;
+            /** Format: int64 */
+            limited_429?: number;
+            /** Format: int64 */
+            active_routes?: number;
+            /** Format: int64 */
+            active_keys?: number;
+        };
+        TrafficPoint: {
+            /** Format: date-time */
+            time?: string;
+            /** Format: int64 */
+            ok_2xx?: number;
+            /** Format: int64 */
+            auth_401_403?: number;
+            /** Format: int64 */
+            limited_429?: number;
+            /** Format: int64 */
+            err_5xx?: number;
+        };
+        StatsTraffic: {
+            range?: string;
+            step_seconds?: number;
+            points?: components["schemas"]["TrafficPoint"][];
+        };
+        RouteLatency: {
+            /** Format: uuid */
+            route_id?: string;
+            path_prefix?: string;
+            /** Format: int64 */
+            requests?: number;
+            p50_ms?: number;
+            p95_ms?: number;
+            p99_ms?: number;
+        };
+        StatsLatency: {
+            range?: string;
+            /** @description Always true; percentiles are histogram estimates. */
+            estimated?: boolean;
+            routes?: components["schemas"]["RouteLatency"][];
+        };
+        TopLimitedIPs: {
+            range?: string;
+            ips?: {
+                ip?: string;
+                /** Format: int64 */
+                count?: number;
+            }[];
+        };
+        LogEvent: {
+            /** Format: date-time */
+            time?: string;
+            method?: string;
+            /** @description No query string. */
+            path?: string;
+            status?: number;
+            latency_ms?: number;
+            cache_hit?: boolean;
+            client_ip?: string;
+            /** @description Matched route prefix; empty if the route was since deleted. */
+            path_prefix?: string;
+            request_id?: string;
+        };
     };
     responses: {
         /** @description Invalid input */
@@ -680,7 +1020,9 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        Range: "1h" | "24h" | "7d";
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;

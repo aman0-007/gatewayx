@@ -155,11 +155,12 @@ export default function RoutesPage() {
                     <Button variant="danger" onClick={() => { del.reset(); setDeleting(r) }}>Delete</Button>
                   </div>
                 </div>
-                <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-5">
                   <div><dt className="text-xs text-slate-500">Rate limit</dt><dd>{r.rate_limit_rpm}/min</dd></div>
                   <div><dt className="text-xs text-slate-500">Cache TTL</dt><dd>{r.cache_ttl_sec ? `${r.cache_ttl_sec}s` : 'Off'}</dd></div>
                   <div><dt className="text-xs text-slate-500">Max concurrent</dt><dd>{r.max_concurrent}</dd></div>
                   <div><dt className="text-xs text-slate-500">Timeout</dt><dd>{r.timeout_ms} ms</dd></div>
+                  <div><dt className="text-xs text-slate-500">Circuit breaker</dt><dd className="text-slate-400">n/a</dd></div>
                 </dl>
                 <div className="mt-3 flex items-center gap-2">
                   <code className="min-w-0 flex-1 break-all rounded bg-slate-100 px-2 py-1 text-xs">{url}</code>

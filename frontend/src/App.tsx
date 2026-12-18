@@ -6,7 +6,8 @@ import Layout from './components/Layout'
 import { ErrorBox, Spinner } from './components/ui'
 import Auth from './pages/Auth'
 import KeysPage from './pages/Keys'
-import Placeholder from './pages/Placeholder'
+import LogsPage from './pages/Logs'
+import Overview from './pages/Overview'
 import RoutesPage from './pages/Routes'
 
 const queryClient = new QueryClient({
@@ -40,10 +41,10 @@ function Shell() {
       <Route path="/login" element={<Auth mode="login" />} />
       <Route path="/signup" element={<Auth mode="signup" />} />
       <Route element={<Protected />}>
-        <Route index element={<Placeholder title="Overview" note="Traffic, errors and latency arrive in a later step." />} />
+        <Route index element={<Overview />} />
         <Route path="routes" element={<RoutesPage />} />
         <Route path="keys" element={<KeysPage />} />
-        <Route path="logs" element={<Placeholder title="Live Logs" note="The live request stream arrives in a later step." />} />
+        <Route path="logs" element={<LogsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

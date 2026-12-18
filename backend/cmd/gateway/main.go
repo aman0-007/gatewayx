@@ -19,6 +19,7 @@ import (
 	"gatewayx/internal/database/db"
 	"gatewayx/internal/keycache"
 	"gatewayx/internal/logger"
+	"gatewayx/internal/logstream"
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/proxy"
 	"gatewayx/internal/ratelimit"
@@ -82,7 +83,8 @@ func main() {
 	q := db.New(pool)
 	routes := routecache.New(rdb, q, cfg.DepTimeout)
 	keys := keycache.New(rdb, q, cfg.RedisTimeout)
-	rec := logger.New(logger.PGStore{Q: q}, log, logger.Options{Buffer: cfg.LogBuffer, BatchSize: cfg.LogBatchSize})
+	hub := logstream.New()
+	rec := logger.New(logger.PGStore{Q: q}, log, logger.Options{Buffer: cfg.LogBuffer, BatchSize: cfg.LogBatchSize, Hub: hub})
 	rec.Start()
 	var allow []string
 	for _, p := range cfg.UpstreamAllowCIDR {
@@ -92,7 +94,7 @@ func main() {
 	control := api.New(api.Deps{
 		Pool: pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: cfg.DepTimeout,
 		SessionTTL: cfg.SessionTTL, CookieSecure: cfg.CookieSecure, AllowedOrigins: cfg.AllowedOrigins,
-		OpenAPI: spec, AllowCIDRs: allow,
+		OpenAPI: spec, AllowCIDRs: allow, Hub: hub,
 	})
 	// Order: request ID, then logging (outside auth, so every outcome is recorded), then recover.
 	data := middleware.RequestID(rec.Middleware(middleware.Recover(log)(proxy.New(proxy.Options{

@@ -27,7 +27,7 @@ type Limiter interface {
 // authorize checks the API key and the rate limit for a matched route. It
 // writes the response and returns false when the request must not proceed.
 func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, route routecache.Route, meta *logger.Meta) bool {
-	meta.UserID, meta.RouteID = route.UserID, route.ID
+	meta.UserID, meta.RouteID, meta.PathPrefix = route.UserID, route.ID, route.PathPrefix
 	raw := r.Header.Get("X-API-Key")
 	if raw == "" {
 		httpx.Error(w, http.StatusUnauthorized, "invalid or missing API key")

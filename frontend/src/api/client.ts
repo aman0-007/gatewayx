@@ -8,6 +8,12 @@ export type RouteUpdate = components['schemas']['RouteUpdate']
 export type ApiKey = components['schemas']['ApiKey']
 export type ApiKeyCreated = components['schemas']['ApiKeyCreated']
 export type ApiKeyCreate = components['schemas']['ApiKeyCreate']
+export type StatsOverview = components['schemas']['StatsOverview']
+export type StatsTraffic = components['schemas']['StatsTraffic']
+export type StatsLatency = components['schemas']['StatsLatency']
+export type TopLimitedIPs = components['schemas']['TopLimitedIPs']
+export type LogEvent = components['schemas']['LogEvent']
+export type Range = '1h' | '24h' | '7d'
 export type SignupRequest = components['schemas']['SignupRequest']
 export type LoginRequest = components['schemas']['LoginRequest']
 
@@ -58,5 +64,10 @@ export const api = {
   listKeys: (routeId: string) => request<ApiKey[]>('GET', `/api/routes/${routeId}/keys`),
   createKey: (routeId: string, b: ApiKeyCreate) =>
     request<ApiKeyCreated>('POST', `/api/routes/${routeId}/keys`, b),
+  overview: (r: Range) => request<StatsOverview>('GET', `/api/stats/overview?range=${r}`),
+  traffic: (r: Range) => request<StatsTraffic>('GET', `/api/stats/traffic?range=${r}`),
+  latency: (r: Range) => request<StatsLatency>('GET', `/api/stats/latency?range=${r}`),
+  topLimitedIps: (r: Range) => request<TopLimitedIPs>('GET', `/api/stats/top-limited-ips?range=${r}`),
+  recentLogs: (limit: number) => request<{ logs: LogEvent[] }>('GET', `/api/logs/recent?limit=${limit}`),
   revokeKey: (id: string) => request<ApiKey>('DELETE', `/api/keys/${id}`),
 }

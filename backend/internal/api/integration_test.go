@@ -25,6 +25,7 @@ import (
 	"gatewayx/internal/database/db"
 	"gatewayx/internal/keycache"
 	"gatewayx/internal/logger"
+	"gatewayx/internal/logstream"
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/proxy"
 	"gatewayx/internal/ratelimit"
@@ -42,6 +43,7 @@ type env struct {
 	rdb           *redis.Client
 	pool          *pgxpool.Pool
 	rec           *logger.Recorder
+	hub           *logstream.Hub
 	box           *secrets.Box
 	routes        *routecache.Cache
 	log           *slog.Logger
@@ -80,7 +82,8 @@ func setup(t *testing.T, allowUpstream bool) *env {
 	q := db.New(pool)
 	routes := routecache.New(rdb, q, time.Second)
 	keys := keycache.New(rdb, q, 50*time.Millisecond)
-	e.rec = logger.New(logger.PGStore{Q: q}, slog.New(slog.NewTextHandler(io.Discard, nil)), logger.Options{StatsEvery: time.Hour})
+	e.hub = logstream.New()
+	e.rec = logger.New(logger.PGStore{Q: q}, slog.New(slog.NewTextHandler(io.Discard, nil)), logger.Options{StatsEvery: time.Hour, Hub: e.hub})
 	e.rec.Start()
 	t.Cleanup(e.rec.Close)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -91,7 +94,7 @@ func setup(t *testing.T, allowUpstream bool) *env {
 	e.control = httptest.NewServer(api.New(api.Deps{
 		Pool: pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: time.Second,
 		SessionTTL: time.Hour, AllowedOrigins: []string{"http://localhost:5173"}, OpenAPI: []byte("openapi: 3.0.3"),
-		AllowCIDRs: allow,
+		AllowCIDRs: allow, Hub: e.hub,
 	}))
 	t.Cleanup(e.control.Close)
 	e.box, e.routes, e.log, e.allow = box, routes, log, allow

@@ -1,6 +1,6 @@
 import { cx } from './cx'
 
-/** Primary is ink-filled (paper-filled in dark). The accent is never a button fill. */
+/** Primary is accent-filled; secondary stays outlined. */
 const variants = {
   primary: 'bg-primary text-primary-fg hover:bg-primary-hover border border-primary',
   secondary: 'bg-transparent text-fg border border-border-strong hover:bg-surface-2',

@@ -1,6 +1,6 @@
 import type { Range, TrafficPoint } from '../api/client'
 
-/** Theme-coloured traffic series. 2xx is the one accent series; the rest use ink, ochre and wine. */
+/** Theme-coloured traffic series. 2xx is the one accent series; the rest use slate, amber and red. */
 export const SERIES = [
   { key: 'ok_2xx', label: '2xx', color: 'var(--chart-1)' },
   { key: 'auth_401_403', label: '401/403', color: 'var(--chart-3)' },

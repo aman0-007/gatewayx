@@ -41,7 +41,7 @@ export function Modal({ title, description, onClose, children, dismissible = tru
     }
   }, [dismissible])
   return (
-    <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-[#1b1a17]/45 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && dismissible && onClose()}>
+    <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-scrim sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && dismissible && onClose()}>
       <div
         ref={ref}
         tabIndex={-1}

@@ -18,89 +18,92 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * "Paper and ink". One accent (vermilion). See docs/DESIGN.md for rules and contrast notes.
- * --accent is for marks, rings and chart series only; text and links use --accent-text.
+ * Neutral 60-30-10 palette with one green accent. See docs/DESIGN.md for rules and contrast notes.
+ * --bg is the 60% base, --surface the 30% secondary, --accent the 10% accent (primary fill,
+ * marks, rings, chart series 1). Links and accent text use --accent-text.
  */
 :root {
-  --bg: #f6f3ec;          /* paper */
-  --surface: #fffdf8;
-  --surface-2: #efebe1;
-  --border: #ddd7c9;
-  --border-strong: #968e7c; /* input outlines, >= 3:1 on surface */
-  --fg: #1b1a17;          /* ink */
-  --fg-muted: #6b665c;
-  --fg-subtle: #6b665c;
+  --bg: #f5f6f7;          /* base */
+  --surface: #ffffff;     /* secondary: cards, sidebar, header, modals */
+  --surface-2: #eef0f2;   /* hover, chips, skeletons */
+  --border: #e1e4e8;      /* decorative rules and card edges */
+  --border-strong: #7e8690; /* input outlines, >= 3:1 on bg, surface and surface-2 */
+  --fg: #16191d;
+  --fg-muted: #5b636e;
+  --fg-subtle: #5b636e;
 
-  --accent: #d6471f;
-  --accent-text: #b33a16;
-  --accent-soft: #f7e3da;
-  --accent-soft-fg: #b33a16;
-  --accent-hover: #b33a16;
-  --accent-fg: #fffdf8;
+  --accent: #2e7d52;
+  --accent-text: #226640;
+  --accent-soft: #e6f2eb;
+  --accent-soft-fg: #226640;
+  --accent-hover: #276b46;
+  --accent-fg: #ffffff;
 
-  --primary: #1b1a17;     /* ink-filled primary button */
-  --primary-hover: #36332d;
-  --primary-fg: #fffdf8;
+  --primary: #2e7d52;     /* accent-filled primary button */
+  --primary-hover: #276b46;
+  --primary-fg: #ffffff;
 
-  --success: #44702f;
-  --success-soft: #e7eedf;
-  --warning: #835f07;
-  --warning-soft: #f4ebd0;
-  --danger: #a3262a;
-  --danger-soft: #f5e1de;
-  --danger-fg: #fffdf8;
-  --info: #4f5b66;
-  --info-soft: #e8eaeb;
+  --success: #24706b;     /* teal, kept apart from the accent green */
+  --success-soft: #e3f1ef;
+  --warning: #8a5a00;
+  --warning-soft: #f6ecd9;
+  --danger: #b0302f;
+  --danger-soft: #f7e4e3;
+  --danger-fg: #ffffff;
+  --info: #4a5868;
+  --info-soft: #e8ecf0;
 
-  --chart-1: #d6471f;     /* primary series: accent */
-  --chart-2: #1b1a17;
-  --chart-3: #b98a12;
-  --chart-4: #a3262a;
-  --chart-grid: #e6e0d3;
+  --chart-1: #2e7d52;     /* primary series: accent */
+  --chart-2: #5b636e;
+  --chart-3: #b7801a;
+  --chart-4: #b0302f;
+  --chart-grid: #e9ecef;
 
+  --scrim: rgb(22 25 29 / 0.45);
   --shadow-sm: 0 0 #0000;
-  --shadow-md: 0 6px 20px -6px rgb(27 26 23 / 0.18);
-  --shadow-lg: 0 18px 40px -12px rgb(27 26 23 / 0.28);
+  --shadow-md: 0 6px 20px -6px rgb(22 25 29 / 0.18);
+  --shadow-lg: 0 18px 40px -12px rgb(22 25 29 / 0.28);
   color-scheme: light;
 }
 
 .dark {
-  --bg: #171511;
-  --surface: #1f1c17;
-  --surface-2: #27231d;
-  --border: #34302a;
-  --border-strong: #776f60;
-  --fg: #ece7da;
-  --fg-muted: #a39d8e;
-  --fg-subtle: #a39d8e;
+  --bg: #121416;
+  --surface: #1b1e22;
+  --surface-2: #24282d;
+  --border: #2c3137;
+  --border-strong: #6b737d;
+  --fg: #e8eaed;
+  --fg-muted: #9ba3ae;
+  --fg-subtle: #9ba3ae;
 
-  --accent: #f06a3e;
-  --accent-text: #f27f58;
-  --accent-soft: #35211a;
-  --accent-soft-fg: #f27f58;
-  --accent-hover: #f27f58;
-  --accent-fg: #171511;
+  --accent: #4cb07a;
+  --accent-text: #6cc896;
+  --accent-soft: #1a2b22;
+  --accent-soft-fg: #6cc896;
+  --accent-hover: #5cc18a;
+  --accent-fg: #0e1a13;
 
-  --primary: #ece7da;     /* paper-filled primary button */
-  --primary-hover: #d8d2c3;
-  --primary-fg: #171511;
+  --primary: #4cb07a;
+  --primary-hover: #5cc18a;
+  --primary-fg: #0e1a13;
 
-  --success: #8db878;
-  --success-soft: #1f2a1a;
-  --warning: #e0b84a;
-  --warning-soft: #2e2614;
-  --danger: #e06c6f;
-  --danger-soft: #331c1c;
-  --danger-fg: #171511;
-  --info: #a6b1bb;
-  --info-soft: #252a2e;
+  --success: #6fbfb8;
+  --success-soft: #172826;
+  --warning: #d9a845;
+  --warning-soft: #2b2415;
+  --danger: #e57373;
+  --danger-soft: #331d1d;
+  --danger-fg: #121416;
+  --info: #a3b0bf;
+  --info-soft: #22272d;
 
-  --chart-1: #f06a3e;
-  --chart-2: #ece7da;
-  --chart-3: #e0b84a;
-  --chart-4: #e06c6f;
-  --chart-grid: #2c2923;
+  --chart-1: #4cb07a;
+  --chart-2: #9ba3ae;
+  --chart-3: #d9a845;
+  --chart-4: #e57373;
+  --chart-grid: #24282d;
 
+  --scrim: rgb(8 9 10 / 0.6);
   --shadow-sm: 0 0 #0000;
   --shadow-md: 0 6px 20px -6px rgb(0 0 0 / 0.55);
   --shadow-lg: 0 18px 40px -12px rgb(0 0 0 / 0.7);
@@ -138,6 +141,7 @@
   --color-danger-fg: var(--danger-fg);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-scrim: var(--scrim);
 
   --radius-xs: 4px;
   --radius-sm: 4px;

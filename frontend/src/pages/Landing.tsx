@@ -38,7 +38,7 @@ function Nav() {
     return () => document.removeEventListener('keydown', k)
   }, [open])
   return (
-    <header className="sticky top-0 z-40 border-b border-border bg-bg">
+    <header className="sticky top-0 z-40 border-b border-border bg-surface">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-5 sm:px-8">
         <Link to="/" aria-label="GateWayX home"><Logo size={22} /></Link>
         <nav aria-label="Primary" className="hidden md:block">
@@ -57,7 +57,7 @@ function Nav() {
         </div>
       </div>
       {open && (
-        <nav id="mobile-nav" aria-label="Primary" className="anim-fade border-t border-border bg-bg px-5 pt-2 pb-5 md:hidden">
+        <nav id="mobile-nav" aria-label="Primary" className="anim-fade border-t border-border bg-surface px-5 pt-2 pb-5 md:hidden">
           <ul className="flex flex-col">
             {navLinks.map((l) => (
               <li key={l.label}><a href={l.href} onClick={() => setOpen(false)} className="flex min-h-11 items-center border-b border-border text-fg">{l.label}</a></li>

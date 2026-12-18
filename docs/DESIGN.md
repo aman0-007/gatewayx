@@ -1,29 +1,39 @@
-# GateWayX design rules ("paper and ink")
+# GateWayX design rules
 
-A calm, editorial developer tool. Warm paper, black ink, one vermilion accent. Resume UI work from this file,
+A calm, editorial developer tool. Neutral greys, one green accent, 60-30-10. Resume UI work from this file,
 `docs/UI_BRIEF.md` (open checklist) and `PROGRESS.md`.
 
-## Tokens (`frontend/src/index.css`, exposed as Tailwind colors)
+## Color (`frontend/src/index.css`, exposed as Tailwind colors)
+60-30-10: `bg` is the 60% base (page, large areas); `surface` is the 30% secondary (cards, sidebar, header,
+modals, table rows); `accent` is the 10% (primary buttons, active nav marker, links, focus rings, chart series 1,
+the X in the wordmark). Dark mode is never pure black.
+
 | Token (Tailwind) | Light | Dark | Use |
 |---|---|---|---|
-| `bg` | #F6F3EC | #171511 | page (paper / warm charcoal, never pure black) |
-| `surface` / `surface-2` | #FFFDF8 / #EFEBE1 | #1F1C17 / #27231D | cards, inputs / hover, chips, skeletons |
-| `border` / `border-strong` | #DDD7C9 / #968E7C | #34302A / #776F60 | rules and cards / input outlines (>= 3:1) |
-| `fg` | #1B1A17 | #ECE7DA | ink text |
-| `muted` (= `subtle`) | #6B665C | #A39D8E | secondary text |
-| `accent` | #D6471F | #F06A3E | logo X, focus ring, active nav marker, small marks, chart series 1. Not for body text |
-| `accent-text` | #B33A16 | #F27F58 | links and accent text (>= 4.5:1) |
-| `primary` / `primary-fg` | ink / paper | paper / charcoal | primary button fill |
-| `success` | #44702F | #8DB878 | moss (light value darkened from #4C7A3A for contrast) |
-| `warning` | #835F07 | #E0B84A | ochre text (light darkened from #B98A12; raw ochre is `--chart-3`) |
-| `danger` | #A3262A | #E06C6F | wine |
-| `info` | #4F5B66 | #A6B1BB | slate |
-| `*-soft` | tinted fills behind status text | | badges, banners |
-| `--chart-1..4`, `--chart-grid` | accent, ink, ochre, wine; soft grid | | Recharts via `var(...)` |
+| `bg` | #F5F6F7 | #121416 | 60% base |
+| `surface` / `surface-2` | #FFFFFF / #EEF0F2 | #1B1E22 / #24282D | 30% secondary / hover, chips, skeletons |
+| `border` / `border-strong` | #E1E4E8 / #7E8690 | #2C3137 / #6B737D | decorative rules and card edges / input outlines and essential UI borders (>= 3:1) |
+| `fg` | #16191D | #E8EAED | body text |
+| `muted` (= `subtle`) | #5B636E | #9BA3AE | secondary text, axis labels |
+| `accent` / `accent-hover` | #2E7D52 / #276B46 | #4CB07A / #5CC18A | 10% accent: fills, marks, rings, chart series 1 |
+| `accent-text` | #226640 | #6CC896 | links and accent text |
+| `accent-fg` | #FFFFFF | #0E1A13 | text on accent |
+| `primary` / `primary-hover` / `primary-fg` | = accent / accent-hover / accent-fg | same | primary button (accent-filled); secondary stays outlined |
+| `success` | #24706B | #6FBFB8 | teal, kept apart from the accent green |
+| `warning` | #8A5A00 | #D9A845 | amber |
+| `danger` / `danger-fg` | #B0302F / #FFFFFF | #E57373 / #121416 | red |
+| `info` | #4A5868 | #A3B0BF | slate |
+| `*-soft` | tinted fills | | badges, banners (status text sits on them) |
+| `scrim` | ink 45% | near-black 60% | modal and drawer backdrop |
+| `--chart-1..4`, `--chart-grid` | accent, slate, amber, red; soft grid | | Recharts via `var(...)`, tooltips use `surface`/`border`/`fg` |
+
+Status is always shown with a label or icon, never color alone, so success and the accent can't be confused.
 
 Contrast (WCAG, computed): every text token on `bg`, `surface` and `surface-2` is >= 4.5:1 in both themes
-(lowest: light `success` on `surface-2` 4.6, light `accent-text` on `surface-2` 5.0). Status text on its `*-soft`
-fill is >= 4.8. Raw `accent` on paper is 3.96 to 4.3, so it is never used for text.
+(lowest: light `muted` on `surface-2` 5.3). Status text on its `*-soft` fill, `accent-fg` on `accent` and
+`accent-hover` (light 5.0 / 6.4, dark 6.6 / 8.0) and `danger-fg` on `danger` all pass 4.5:1. `border-strong`,
+`accent` and chart series are >= 3:1 on all three backgrounds. `border` (1.2 to 1.4:1) is decorative only and
+is never the sole boundary of an input.
 
 Radius: controls 6px (`rounded-md`), chips 4px (`rounded-sm`), modals 8px. `rounded-full` only for dots,
 avatars and the switch. Shadows: none on cards; `shadow-md` for menus, `shadow-lg` for modals and the slide-over.
@@ -66,7 +76,7 @@ Dashboard pages are lazy-loaded, and recharts loads only with Overview. A 401 re
 
 ## Don't
 - Purple, indigo or blue brand colors. Gradients of any kind. Blur, glass, glows or orbs.
-- The accent as a button fill, large background or body text color.
+- The accent as a large background or body text color (it fills primary buttons only).
 - Sparkle, star, wand, bot, brain, rocket or lightning icons as decoration. Emoji as icons. Icons in circles repeated in a grid.
 - A centered hero with a floating mockup. Fake stats, testimonials, logos or stock art. Hype words ("seamless", "supercharge", ...).
 - Shadows on cards. Radius above 6px on controls.
